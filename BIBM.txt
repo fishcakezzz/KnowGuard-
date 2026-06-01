@@ -1,0 +1,1177 @@
+\begin{abstract}
+Domain shift remains a major obstacle to reliable medical image segmentation in clinical deployment, where test images may come from different centers, scanners, and protocols. Existing test time adaptation methods often adapt with each incoming sample or recent test samples, which can be unreliable when target domains arrive in arbitrary order. We propose a proxy guided test time adaptation framework for source free cross domain medical image segmentation under mixed domain streams. The method maintains a dynamic memory bank of reliable proxy candidates selected by source affinity and prediction certainty. Source affinity measures compatibility with precomputed source descriptors from feature style, image statistics, and low frequency appearance, while prediction certainty integrates teacher confidence, perturbation based stability, and teacher anchor agreement. For each incoming image, the most compatible proxy is retrieved according to appearance similarity and structural consistency, providing appearance and prototype level guidance for online adaptation. To handle nonstationary shifts, a sample specific shift score is estimated from proxy mismatch, prediction entropy, and prediction instability to dynamically adjust the adaptation strength. Each test image undergoes a single controlled update to reduce error accumulation. Experiments on fundus optic disc and cup segmentation and cardiac MRI segmentation demonstrate consistent improvements over source only inference and representative test time adaptation methods in Dice and ASSD.
+\end{abstract}
+\begin{IEEEkeywords}
+Medical Image Segmentation, Test-time Adaptation, Proxy Guided Adaptation, Domain Shift, Cross Domain Adaptation 
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:introduction}
+Deep learning has substantially advanced medical image segmentation and has achieved promising performance across a wide range of clinical tasks when training and test data follow similar distributions. However, this assumption rarely holds in real-world clinical deployment. Medical images acquired from different centers, scanners, acquisition protocols, reconstruction settings, and software versions often exhibit substantial distribution shifts. As a result, segmentation models trained on a source domain may suffer from degraded performance when directly applied to unseen target environments, limiting their reliability in practical clinical workflows.
+
+Domain generalization and unsupervised domain adaptation have been widely studied to mitigate distribution shifts in medical image analysis. Nevertheless, their deployment assumptions are often difficult to satisfy in clinical scenarios. Domain generalization usually requires diverse source domains during training and cannot explicitly adapt after deployment, while unsupervised domain adaptation typically assumes that unlabeled target data are available in advance for offline alignment. In practice, patient data are usually acquired sequentially, source data may be inaccessible due to privacy or institutional restrictions, and incoming samples may originate from multiple centers or scanners in arbitrary order. Therefore, a clinically feasible adaptation strategy should be source-free, online, target-label-free, and capable of handling nonstationary mixed-domain test streams.
+
+Test-time adaptation has recently emerged as a promising paradigm for this setting, as it updates the deployed model using only incoming test samples without requiring target annotations or source data. Existing test-time adaptation and continual test-time adaptation methods commonly rely on entropy minimization, batch normalization adaptation, teacher-student self-training, or model restoration to improve target-domain performance. Although these methods have shown effectiveness under distribution shifts, directly applying them to clinical segmentation remains nontrivial. In mixed-domain medical streams, adjacent samples may come from different centers, scanners, or acquisition protocols, so local temporal continuity is unreliable. Naively updating the model on every incoming image may reinforce erroneous predictions and accumulate adaptation errors, especially when the current sample is severely shifted or prediction confidence is misleading.
+
+A key limitation of existing online adaptation strategies is that they often treat each test sample independently or inherit historical information mainly through the adapted model state, the teacher model, or recent samples. However, in arbitrarily ordered mixed-domain streams, the most useful reference for the current image is not necessarily the most recent one. A previously observed target sample with similar appearance and anatomical structure may provide more informative guidance. This motivates us to explicitly maintain reliable target samples as proxy references and reuse them during online adaptation. The central challenge is therefore not only how to update the model for each incoming image, but also how to select, retrieve, and use target samples that can safely guide subsequent adaptation.
+
+To address these challenges, we propose a proxy-guided test-time adaptation framework for source-free cross-domain medical image segmentation under mixed-domain streams. The proposed framework maintains a dynamic proxy memory bank during inference. For each incoming test image, we first evaluate whether it is suitable to be stored as a proxy candidate. An effective proxy sample should satisfy two complementary conditions. First, it should remain compatible with the source domain, so that the stored sample does not deviate excessively from the knowledge learned by the source model. Second, it should yield reliable and source-anchored predictions, since samples with ambiguous predictions or weak agreement with the source model may introduce noisy pseudo supervision even if they appear source-compatible.
+
+Specifically, we design a sample-level proxy admission mechanism based on source affinity and prediction certainty. Source affinity measures the compatibility between the current test image and precomputed source-domain descriptors, including feature style, image intensity statistics, and low-frequency spectral information. This score reflects whether the current sample remains within a distributional range where source knowledge can still provide meaningful guidance. Prediction certainty estimates the reliability of the current prediction by combining teacher confidence and teacher-anchor agreement. Teacher confidence measures the pixel-level predictive confidence of the teacher model, while teacher-anchor agreement evaluates whether the teacher prediction remains consistent with the frozen source-anchored anchor model. Only samples with high selection scores are stored in the proxy memory bank, allowing the memory bank to retain target samples that are both distributionally meaningful and prediction-reliable.
+
+For each incoming test image, the proposed framework retrieves the most suitable proxy sample from the memory bank to guide adaptation. Unlike memory-based methods that use historical samples mainly for statistics enhancement, prompt initialization, or pseudo-label refinement, our proxy retrieval explicitly considers both appearance compatibility and structural compatibility. Appearance compatibility is estimated using feature style, image statistics, and low-frequency information, while structural compatibility is measured by class-wise feature prototypes extracted from confident prediction regions. The retrieved proxy then provides dual guidance during adaptation: an appearance-level constraint that regularizes style-related feature drift, and a prototype-level constraint that preserves segmentation structure. Together with teacher-student consistency and entropy minimization, these proxy-guided constraints reduce unreliable self-training and encourage anatomically plausible predictions.
+
+Since the severity of domain shift varies across incoming samples, using a fixed adaptation strength may be insufficient for strongly shifted samples or overly aggressive for uncertain ones. We therefore introduce a shift-aware adaptation controller that estimates a sample-specific shift score from proxy matching distance and prediction entropy. The proxy matching distance reflects the discrepancy between the current image and the retrieved proxy, while prediction entropy reflects the uncertainty of the current prediction. Based on this score, the controller dynamically adjusts the learning rate and proxy loss strength. A safety gate further suppresses risky updates when the current sample shows low prediction certainty, high entropy, weak teacher-anchor agreement, or unreliable proxy matching. In this way, each test image undergoes only a single controlled update, reducing computational overhead while mitigating error accumulation in mixed-domain streams.
+
+The proposed framework is general and can be applied to different medical image segmentation tasks. In this work, we evaluate it on two representative cross-domain scenarios: optic disc and cup segmentation in fundus images, and cardiac structure segmentation in magnetic resonance imaging. These tasks differ in imaging modality, anatomical structure, and domain shift characteristics, providing a comprehensive testbed for assessing the robustness and generality of the proposed method. Extensive experiments demonstrate that proxy-guided test-time adaptation improves segmentation performance over source-only inference and existing test-time adaptation baselines, particularly under mixed-domain streams where target samples from different domains arrive in arbitrary order.
+
+The main contributions of this work are summarized as follows:
+
+\begin{itemize}
+    \item We propose a proxy-guided test-time adaptation framework for source-free cross-domain medical image segmentation under mixed-domain streams, which dynamically maintains reliable target-domain proxy samples and uses them to guide online adaptation without requiring target annotations or source data.
+
+    \item We design a source-affinity and prediction-certainty based proxy admission strategy that jointly considers source-domain compatibility, teacher confidence, and teacher-anchor agreement, enabling the memory bank to retain target samples that are both distributionally meaningful and prediction-reliable.
+
+    \item We introduce an appearance- and structure-aware proxy retrieval mechanism, which selects the most suitable proxy sample according to feature style, image statistics, low-frequency spectral cues, and class-wise prototype consistency.
+
+    \item We develop a shift-aware dynamic adaptation controller that estimates sample-specific domain shift using proxy matching distance and prediction entropy, and accordingly adjusts the learning rate and proxy loss strength with safety gating to mitigate error accumulation in mixed-domain streams.
+\end{itemize}
+
+\section{Related Works}
+\subsection{Continual Test-Time Adaptation}
+Continual test time adaptation aims to adapt a deployed model to continuously changing target distributions without target annotations or source data. CoTTA \cite{}establishes a representative teacher and student framework, where test time augmentation and stochastic restoration are used to improve pseudo label reliability and mitigate catastrophic forgetting. However, its adaptation still depends on self generated predictions, and unreliable pseudo labels may accumulate errors when the target distribution changes substantially. RMT \cite{}further improves this paradigm by enhancing the robustness of the mean teacher under continual and gradual distribution shifts, but it mainly focuses on stabilizing teacher supervision and does not explicitly model the varying adaptation risk of individual test samples. EcoTTA \cite{}reduces memory consumption through self distilled regularization, making continual adaptation more efficient, yet its design primarily addresses resource efficiency rather than sample level reliability. RDumb\cite{} shows that simple periodic resetting can be competitive with several complex continual adaptation methods, suggesting that long term online updating remains vulnerable to accumulated errors, although resetting may also discard useful target knowledge learned during deployment. Recent medical segmentation methods further adapt continual TTA to clinical scenarios. SicTTA\cite{} addresses single image adaptation by selecting source friendly target images and constructing enhanced batches, but its historical samples are mainly used for statistics enhancement. VPTTA\cite{} optimizes an image specific visual prompt while freezing the segmentation model, reducing the risk of corrupting source model parameters, but its adaptation mainly occurs at the prompt level. GraTa\cite{} improves optimization by aligning pseudo gradients with auxiliary gradients and dynamically adjusting the learning rate, while its effectiveness depends on the reliability of gradient signals derived during inference. Hybrid TTA\cite{} introduces dynamic domain shift detection to switch between different tuning strategies according to temporal changes in the input stream, but its shift estimation is closely related to the temporal coherence of incoming samples.
+
+Overall, existing continual TTA methods mainly improve adaptation stability and efficiency, while our work further explores how reliable target samples can be selected and reused to guide mixed domain online adaptation.
+
+\subsection{Domain Shift Detection for CTTA}
+Domain shift detection is important for continual test time adaptation because different incoming samples may require different adaptation strengths. Online domain adaptation for semantic segmentation in ever changing conditions studies semantic segmentation under continuously changing environments and shows that online adaptation can handle gradual or sudden domain changes, but such settings are mainly designed around natural scene variations such as weather changes. To adapt or not to adapt further emphasizes that adaptation should not always be performed with the same computational cost, and introduces a real time decision strategy to determine when and how to adapt, although its focus is mainly on efficient adaptation for semantic segmentation. Hybrid TTA explicitly detects distribution changes through the discrepancy between student predictions and teacher pseudo labels, and switches between full tuning and efficient tuning according to the estimated shift status; however, this estimation is closely related to the temporal continuity of the input sequence. Controllable continual test time adaptation studies category level shifts and attempts to guide rather than simply suppress domain changes, but its control is mainly imposed on decision boundaries and category interactions. GraTa improves adaptation control from the optimization perspective by aligning pseudo gradients with auxiliary gradients and dynamically adjusting the learning rate, while gradient signals during inference can still be affected by noisy pseudo supervision. Overall, these studies show that domain shift estimation and adaptive update control are essential for CTTA. 
+
+Existing CTTA methods often inherit historical information through the adapted model state, the EMA teacher or recent memory, which is effective when the target stream changes smoothly. However, in mixed domain medical streams, adjacent samples may come from different centers, scanners or acquisition protocols, making local temporal continuity less reliable for estimating adaptation strength. Motivated by this, our work considers sample reliability and proxy compatibility when controlling online adaptation under arbitrarily ordered target domains.
+\subsection{Memory and Prototype Guided Adaptation}
+Memory and prototype based strategies have been explored to improve adaptation stability by preserving historical information or category level representations. In continual TTA, memory mechanisms are often used to store previous predictions, prompts or feature statistics. SicTTA maintains source friendly target images and feature pools to construct enhanced batches for single image medical segmentation, but the stored samples are mainly used to improve normalization statistics. VPTTA employs a memory bank to initialize image specific prompts, although the memory primarily supports prompt optimization. Prototype based methods provide another useful direction by exploiting class wise representations for pseudo label refinement or feature alignment. PROGRAM\cite{} introduces a prototype graph model to generate more reliable pseudo labels through message passing between prototypes and test samples, but its effectiveness still depends on the quality of online pseudo labels and prototype construction. 
+
+Overall, existing memory and prototype guided methods demonstrate the value of historical target information and category level structure, while reliable sample selection and proxy reuse remain less explored in mixed domain medical streams. Our work follows this direction by maintaining a proxy memory bank and using compatible proxy samples to provide both appearance and prototype guidance during online adaptation.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{image/论文图v2.pdf}
+\caption{Overview of the proposed proxy-guided test-time adaptation framework under mixed-domain test streams. The framework evaluates the reliability and source affinity of incoming samples, maintains a proxy memory bank, retrieves a suitable proxy for each test image, and performs shift-aware single-step adaptation.}
+\label{fig:framework}
+\end{figure*}
+
+
+\section{Method}
+TrustProxy TTA is designed for continual test time adaptation under mixed domain medical image streams. Given a deployed segmentation model trained on a source domain, test images from multiple unseen target domains arrive in arbitrary order, without access to target annotations or source images during adaptation. To avoid blindly updating the model with unreliable samples, we maintain a dynamic proxy memory bank that stores high quality target samples. For each incoming image, the framework first evaluates whether it is suitable for proxy storage from two complementary aspects, namely prediction certainty  and source affinity. The current image then retrieves a compatible proxy sample from the memory bank according to appearance and structural similarity. The selected proxy provides guidance during online adaptation. Finally, a shift detector evaluates the adaptation risk of the current sample and dynamically adjusts the learning rate for safe updating.
+
+\subsection{Reliable Proxy Candidate Selection}
+For each incoming test image, the first objective of TrustProxy TTA is to determine whether this image can serve as a reliable proxy candidate for subsequent adaptation. This is important because not all target samples are equally useful in a mixed-domain stream. Samples with unreliable predictions or severe distribution mismatch may bias subsequent adaptation toward incorrect directions if they are stored in the memory bank.
+
+Therefore, for proxy candidate selection, we evaluate each incoming test image from two complementary aspects: prediction certainty and source affinity. Prediction certainty measures whether the current prediction is reliable, while source affinity measures whether the current image remains compatible with the source domain knowledge. By jointly considering these two aspects, the memory bank is encouraged to store samples that are both prediction-reliable and source-compatible.
+
+Given an incoming image $x_t$, we use three models during test-time adaptation: a student model $f_{\theta}$, an exponential moving average teacher model $f_{\bar{\theta}}$, and a frozen anchor model $f_{\theta_0}$. The student model is updated online, the teacher model provides more stable pseudo predictions, and the anchor model preserves the original source model response. The teacher model receives multiple randomly augmented versions of the current image, including spatial flipping, intensity perturbation, low-frequency disturbance and noise perturbation. The predictions are then transformed back to the original image space and averaged to obtain the teacher prediction $p_t$.
+
+The prediction certainty is measured by two factors: confidence and agreement. Let $\Omega$ denote the spatial domain of the image, $u \in \Omega$ denote a pixel location, $C$ denote the number of segmentation classes, and $c \in \{1,\ldots,C\}$ denote the class index. For the current test image $x_t$, the teacher model produces a probability prediction $p_t$, where $p_t(u,c)$ represents the predicted probability of class $c$ at location $u$.
+
+The first factor is confidence, defined as the mean maximum probability of the teacher prediction:
+\begin{equation}
+C_t = \frac{1}{|\Omega|}
+\sum_{u \in \Omega}
+\max_{c} p_t(u,c)
+\end{equation}
+A high confidence value indicates that the teacher model produces decisive predictions on the current image.
+
+The second factor is agreement, which evaluates whether the teacher prediction remains consistent with the frozen anchor model. Let $p_a$ denote the probability prediction of the anchor model for the current image. The agreement score is defined as
+\begin{equation}
+A_t = 1 - \frac{1}{|\Omega|C}
+\sum_{u \in \Omega}
+\sum_{c=1}^{C}
+\left|p_t(u,c) - p_a(u,c)\right|
+\end{equation}
+This term helps prevent the memory bank from being dominated by samples whose predictions have deviated excessively from the source model.
+
+The overall prediction certainty is defined as
+\begin{equation}
+T_t = \frac{1}{2}(C_t + A_t)
+\end{equation}
+
+In addition to prediction certainty, we further evaluate whether the current image is compatible with the source domain through source affinity. The source domain descriptors are extracted once before test-time adaptation and stored together with the source model. Specifically, after training the source model, we pass source domain images through the network and compute the average feature style descriptor from intermediate feature maps by concatenating channel-wise mean and standard deviation. We also compute the average image statistics descriptor using the intensity mean and standard deviation of source images. In addition, to characterize global appearance patterns, we extract low-frequency descriptors from the Fourier amplitude spectrum of source images and average them over the source domain. During test-time adaptation, no source image is accessed; only the precomputed source descriptors are used.
+
+The same three descriptors are extracted from the current test image. Let $z_t^{style}$, $z_t^{img}$ and $z_t^{low}$ denote the feature style descriptor, image statistics descriptor and low-frequency descriptor of the current image, respectively. Let $z_s^{style}$, $z_s^{img}$ and $z_s^{low}$ denote the corresponding source domain descriptors. The source affinity is calculated as the average cosine similarity between the current image descriptors and the stored source domain descriptors:
+\begin{equation}
+\begin{aligned}
+R_t = \frac{1}{3}\big(
+& \operatorname{sim}(z_t^{style}, z_s^{style})
++ \operatorname{sim}(z_t^{img}, z_s^{img}) \\
+& + \operatorname{sim}(z_t^{low}, z_s^{low})
+\big)
+\end{aligned}
+\end{equation}
+where $\operatorname{sim}(\cdot,\cdot)$ denotes the cosine similarity normalized to the range of $[0,1]$. A higher source affinity indicates that the current sample is more compatible with the source domain knowledge.
+
+Finally, we combine prediction certainty and source affinity to obtain the proxy candidate score:
+\begin{equation}
+Q_t = \frac{1}{2}(T_t + R_t)
+\end{equation}
+Here, $T_t$ represents prediction certainty and $R_t$ represents source affinity. Their combination forms the proxy candidate score $Q_t$, which is used to determine whether the current image should be admitted into the proxy memory bank.
+
+If $Q_t$ is higher than a predefined threshold, the current sample is inserted into the proxy memory bank as a candidate proxy. When the memory bank reaches its maximum capacity, the sample with the lowest proxy candidate score is replaced. Each stored proxy contains its quality score, prediction certainty, source affinity, appearance descriptors, low-frequency descriptor and class-wise feature prototypes. This design allows the memory bank to retain target samples with high prediction certainty and source affinity, providing a reliable basis for subsequent proxy retrieval and online adaptation.
+\subsection{Sample Specific Proxy Selection}
+
+After constructing the proxy memory bank, the next step is to select a suitable proxy sample for each incoming test image. Since the test stream contains mixed domains, the most useful proxy is not necessarily the most recent sample, as adjacent samples may come from different domains. Therefore, we select the proxy according to its appearance compatibility with the current image rather than its temporal proximity. Prediction certainty and source affinity are used during memory bank admission to filter reliable and source compatible proxy candidates, while the subsequent sample specific proxy selection is based only on appearance similarity.
+
+For the current test image $x_t$, we first extract its appearance descriptors, including the feature style descriptor $z_t^{style}$, the image statistics descriptor $z_t^{img}$ and the low frequency descriptor $z_t^{low}$. For each proxy candidate $m_i$ stored in the memory bank $\mathcal{M}$, the corresponding descriptors are denoted as $z_i^{style}$, $z_i^{img}$ and $z_i^{low}$. The appearance distance between the current image and the $i$th proxy candidate is computed as
+\begin{equation}
+D_i^{app} = \frac{1}{3}
+\left(
+d(z_t^{style}, z_i^{style}) +
+d(z_t^{img}, z_i^{img}) +
+d(z_t^{low}, z_i^{low})
+\right)
+\end{equation}
+where $d(\cdot,\cdot)$ denotes cosine distance. A smaller appearance distance indicates that the proxy candidate has more similar feature style, image statistics and global low frequency characteristics to the current test image.
+
+Since prediction certainty and source affinity have already been used in the proxy bank admission stage, the stored samples are expected to be reliable and source compatible. Therefore, the subsequent sample specific proxy selection focuses only on appearance compatibility with the current image. The proxy sample for the current image is selected as the candidate with the smallest appearance distance:
+\begin{equation}
+m^{*} = \arg\min_{m_i \in \mathcal{M}} D_i^{app}
+\end{equation}
+
+The selected proxy $m^{*}$ is then used to guide the online adaptation of the current test image. Compared with directly adapting to each image using only its own prediction objective, this sample specific proxy selection allows the model to reuse reliable historical target samples stored in the memory bank. It is particularly useful in mixed domain streams, where adjacent samples may come from different domains and therefore may not provide meaningful temporal guidance. By retrieving the most visually compatible proxy rather than simply using the most recent sample, the proposed strategy provides more suitable guidance for each incoming test image under arbitrarily ordered domain shifts.
+
+\subsection{Shift Detection and Dynamic Adaptation}
+
+After selecting the proxy sample, we estimate the adaptation risk of the current test image and dynamically adjust the update strength. In mixed-domain streams, the incoming samples may come from different target domains in arbitrary order. Therefore, a sudden change in the test stream can make the current image less compatible with the reliable samples stored in the memory bank. Applying a fixed learning rate to all samples may lead to insufficient adaptation for shifted samples or unstable updates for uncertain samples. To address this issue, we estimate a sample-specific shift score from two complementary aspects: bank distance and prediction entropy.
+
+The bank distance measures how far the current image deviates from the reliable proxy candidates stored in the memory bank. Since each stored proxy has passed the proxy candidate selection criterion, the memory bank can be regarded as a compact set of reliable and source-compatible target samples observed so far. For the current image $x_t$, we compute its appearance distance to each memory sample $m_i \in \mathcal{M}$:
+\begin{equation}
+D_{t,i}^{bank}
+=
+\frac{1}{3}
+\left(
+d(z_t^{style}, z_i^{style})
++
+d(z_t^{img}, z_i^{img})
++
+d(z_t^{low}, z_i^{low})
+\right)
+\end{equation}
+where $d(\cdot,\cdot)$ denotes cosine distance. A larger distance indicates that the current sample is less similar to the reliable samples already stored in the memory bank.
+
+To obtain a robust estimate of the current sample's deviation from the memory bank, we select the top-$K_b$ nearest memory samples and average their distances:
+\begin{equation}
+B_t
+=
+\frac{1}{K_b}
+\sum_{m_i \in \mathcal{N}_{K_b}(x_t)}
+D_{t,i}^{bank}
+\end{equation}
+where $\mathcal{N}_{K_b}(x_t)$ denotes the set of $K_b$ memory samples with the smallest bank distances to $x_t$. In our implementation, we set $K_b=3$. Compared with using only the nearest sample, the top-3 average provides a more stable estimate of whether the current image belongs to a similar appearance distribution as the memory bank. When the test stream switches to a different domain, the current sample tends to become less similar to most existing memory samples, leading to a larger bank distance.
+
+The second factor is prediction entropy, which measures the uncertainty of the teacher prediction. Given the teacher prediction $p_t$, the entropy is computed as
+\begin{equation}
+H_t
+=
+-
+\frac{1}{|\Omega|}
+\sum_{u \in \Omega}
+\sum_{c=1}^{C}
+p_t(u,c)\log p_t(u,c)
+\end{equation}
+A low entropy value indicates that the teacher produces confident and stable predictions, while a high entropy value suggests that the current sample is difficult or uncertain for the model. Therefore, prediction entropy complements the bank distance by reflecting the model-side uncertainty of the current image.
+
+The sample-specific shift score is then defined as
+\begin{equation}
+G_t
+=
+\frac{1}{2}
+\left(
+B_t + H_t
+\right)
+\end{equation}
+Here, $B_t$ captures the distribution-level deviation between the current image and the reliable memory samples, while $H_t$ captures the prediction-level uncertainty. A higher shift score indicates that the current sample is either far from the existing memory bank or produces uncertain predictions, which usually implies a stronger domain shift or higher adaptation risk in mixed-domain streams.
+
+The learning rate is dynamically adjusted according to the shift score:
+\begin{equation}
+\eta_t
+=
+\eta_0 \cdot \phi(G_t)
+\end{equation}
+where $\eta_0$ is the base learning rate and $\phi(\cdot)$ maps the shift score to an adaptation strength. In practice, the adaptation strength is bounded within a predefined range to avoid overly aggressive updates. When $G_t$ is small, the current sample is close to the reliable memory bank and has low prediction entropy, so a conservative update is sufficient. When $G_t$ is large, the current sample may correspond to a stronger domain shift or a less reliable prediction, and the update strength is adjusted accordingly to balance adaptation and stability.
+
+The online adaptation loss consists of three terms:
+\begin{equation}
+\mathcal{L}_{total}
+=
+\mathcal{L}_{con}
++
+\lambda_{ent}\mathcal{L}_{ent}
++
+\lambda_{style}\mathcal{L}_{style}.
+\end{equation}
+Here, $\mathcal{L}_{con}$ enforces consistency between the student prediction and the teacher prediction, and $\mathcal{L}_{ent}$ encourages confident student predictions through entropy minimization. The proxy-based style loss $\mathcal{L}_{style}$ constrains the current test image using the selected proxy sample at the feature-style level. Specifically, it is computed from the same intermediate feature style representation used for source affinity estimation, thereby encouraging the current image to align with a reliable proxy in the feature style space.
+
+The student model is updated once for each test image:
+\begin{equation}
+\theta_{t+1}
+=
+\theta_t
+-
+\eta_t
+\nabla_{\theta}
+\mathcal{L}_{total}.
+\end{equation}
+
+This dynamic update strategy allows the model to identify potential domain changes in the mixed-domain stream without relying on domain labels. Specifically, the bank distance detects whether the current image deviates from the reliable target samples accumulated so far, while the prediction entropy evaluates whether the model is uncertain about the current prediction. By combining these two signals, the model can adapt flexibly to shifted samples while suppressing risky updates caused by uncertain or poorly matched samples.
+
+
+
+
+\section{Experiments}
+\label{sec:guidelines}
+
+\subsection{Datasets}
+\subsubsection{Fundus Segmentation Dataset}
+
+We evaluate optic disc and cup segmentation on a multi domain fundus dataset constructed from four public datasets collected at different sites with different imaging devices. Domain A is Drishti GS\cite{} with 100 images, Domain B is RIM ONE\cite{} with 159 images, and Domains C and D are from the training and validation sets of the REFUGE challenge\cite{}, containing 400 images in total. These domains exhibit evident variations in visual appearance and image quality.
+
+Domain A is used as the source domain and split into training and validation subsets with a ratio of 8:2. The model with the best validation performance is selected as the source model for test time adaptation. During testing, all images from Domains B, C and D are used as target samples. For mixed domain evaluation, we randomly shuffle the target image paths from Domains B, C and D in the CSV file and use the shuffled sequence as the test stream, simulating a clinical scenario where images from different domains arrive in arbitrary order.
+
+\subsubsection{Cardiac Segmentation Dataset}
+We further evaluate the proposed method on the M\&Ms dataset\cite{}, which contains 345 cardiac MRI volumes collected from six hospitals with scanners from four vendors: Siemens, Philips, General Electric and Canon. Following the vendor based split, Domain A consists of Siemens data from Hospitals 1 and 6, Domain B consists of Philips data from Hospitals 2 and 3, Domain C consists of General Electric data from Hospital 4, and Domain D consists of Canon data from Hospital 5. Each volume contains 10 to 13 slices, with in plane resolution ranging from 0.85 to 1.45 mm and slice thickness ranging from 9.2 to 10 mm.
+
+Following previous work\cite{}, Domain A is used as the source domain and split into training and validation subsets with a ratio of 8:2. The best validation model is selected as the source model for test time adaptation. Domains B, C and D are used as target domains, and the target structures include the left ventricle, right ventricle and myocardium. For mixed domain evaluation, we randomly shuffle the target volume paths in the CSV file and use the shuffled order as the test stream. All slices from the same MRI volume are kept together, and shuffling is performed at the volume level to preserve intra volume anatomical continuity.
+
+\subsubsection{Evaluation Metrics}
+
+We evaluate segmentation performance using the Dice similarity coefficient and the average symmetric surface distance. Dice measures the region level overlap between the predicted mask and the ground truth mask, where a higher Dice value indicates better segmentation accuracy. ASSD measures the average bidirectional surface distance between the predicted boundary and the ground truth boundary, where a lower ASSD value indicates more accurate boundary alignment. These two metrics provide complementary evaluation from region overlap and boundary accuracy perspectives. For fundus images, the metrics are reported for optic disc and optic cup. For cardiac MRI, the metrics are reported for the left ventricle, right ventricle and myocardium, and the average performance across target structures is also reported.
+
+\subsubsection{Implementation Details}
+
+All experiments are implemented in PyTorch and conducted on an NVIDIA RTX 4090 GPU. We use a 2D U-Net\cite{}with batch normailization as the segmentation backbone for both tasks. For preprocessing, each fundus image is resized to $320 \times 320$, and the pixel values are kept in the range of $[0,255]$. For the M\&Ms dataset, each 3D cardiac MRI volume is sliced along the depth dimension into 2D images. Each 2D slice is resized to $320 \times 320$ and linearly normalized to $[-1,1]$ using the minimum and maximum intensity values of the corresponding slice.
+
+During source model training, the U-Net is trained for 200 epochs using the Dice loss. We use the Adam optimizer with a learning rate of $1 \times 10^{-3}$. The model with the best validation performance is selected as the source model for subsequent test time adaptation. During adaptation, we follow the single image TTA setting and process test images sequentially. For cardiac MRI, the mixed domain test stream is constructed by shuffling volumes rather than individual slices, while the slices within each volume are kept in their original order. No target annotations or source images are used during test time adaptation.
+
+\subsection{Comparison with State-of-the-Art Methods}
+
+We compare the proposed method with several sota test-time adaptation methods, including Tent, CoTTA, VPTTA, HybridTTA, GraTa and SicTTA, on two medical image segmentation benchmarks: fundus optic disc/cup segmentation and M\&Ms 2D cardiac MRI segmentation. The evaluation is conducted under two settings. The first is the standard domain-wise adaptation setting, where target samples from each domain are evaluated separately. The second is the mixed-domain adaptation setting, where samples from multiple target domains are randomly interleaved to simulate a more realistic clinical deployment scenario.
+
+\subsubsection{Standard Domain-wise Adaptation}
+
+Tables~\ref{tab:fundus_results} and~\ref{tab:mms2d_results} report the results under the standard domain-wise adaptation setting. On the fundus optic disc and cup segmentation task, our method achieves the best average Dice of 82.55\% and the lowest average ASSD of 6.89 mm, outperforming the strongest competing TTA methods. Although the improvement over SicTTA in average Dice is moderate, our method consistently achieves competitive or superior performance across target domains and segmentation structures, indicating that the proposed proxy-guided adaptation does not overfit to a specific target domain.
+
+On the M\&Ms 2D cardiac MRI segmentation task, the advantage of our method is more pronounced. Our method improves the average Dice to 79.97\%, outperforming the second-best method SicTTA by 2.17 percentage points. The improvement is observed across cardiac structures, especially for the right ventricle, which is more sensitive to appearance and shape variations under domain shift. Although SicTTA obtains the lowest average ASSD, our method achieves comparable boundary accuracy while providing clearly higher region-level segmentation performance. These results demonstrate that the proposed framework remains effective under the conventional domain-wise TTA protocol on both fundus and cardiac MRI segmentation tasks.
+
+\subsubsection{Mixed-domain Adaptation}
+
+Tables~\ref{tab:fundus_mixed_seed_results} and~\ref{tab:mms2d_mixed_seed_results} further evaluate all methods under the mixed-domain adaptation setting, where target samples from multiple domains are randomly interleaved. This setting is more challenging because local temporal continuity is no longer reliable, and unconstrained online updates may accumulate errors when the stream switches across domains.
+
+On the mixed-domain fundus task, our method achieves the best average Dice of 80.84\% and the lowest average ASSD of 8.10 mm. Compared with SicTTA, the average Dice is improved by 3.06 percentage points, which is substantially larger than the gain observed in the standard domain-wise setting. On the mixed-domain M\&Ms task, our method also ranks first on both average Dice and ASSD, achieving 80.36\% Dice and 3.25 mm ASSD. Compared with SicTTA, our method improves the average Dice by 3.03 percentage points and further reduces the average ASSD.
+
+These results show that the proposed method is particularly effective under arbitrarily ordered target streams. Some existing TTA methods suffer from clear performance degradation in this setting, suggesting that adapting only from current-sample objectives can be risky under abrupt domain changes. In contrast, our method maintains robust improvements by storing reliable proxy candidates through source affinity and prediction certainty, retrieving sample-specific proxy guidance, and adjusting the update strength according to the estimated shift score. Overall, the larger gains in the mixed-domain setting confirm that proxy-guided adaptation is well suited for realistic clinical deployment scenarios where target domains are nonstationary and unordered.
+
+
+\begin{table*}[t]
+\centering
+\caption{Quantitative comparison on fundus optic disc and cup segmentation under different target domains. The best result is shown in bold, and the second best result is underlined.}
+\label{tab:fundus_results}
+\scriptsize
+\renewcommand{\arraystretch}{1.12}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccccccccccccc}
+\toprule
+\multirow{3}{*}{Method}
+& \multicolumn{4}{c}{Domain B}
+& \multicolumn{4}{c}{Domain C}
+& \multicolumn{4}{c}{Domain D}
+& \multicolumn{2}{c}{Average} \\
+\cmidrule(lr){2-5} \cmidrule(lr){6-9} \cmidrule(lr){10-13} \cmidrule(lr){14-15}
+& \multicolumn{2}{c}{Dice(\%) $\uparrow$}
+& \multicolumn{2}{c}{ASSD(mm) $\downarrow$}
+& \multicolumn{2}{c}{Dice(\%) $\uparrow$}
+& \multicolumn{2}{c}{ASSD(mm) $\downarrow$}
+& \multicolumn{2}{c}{Dice(\%) $\uparrow$}
+& \multicolumn{2}{c}{ASSD(mm) $\downarrow$}
+& \multirow{2}{*}{Dice(\%) $\uparrow$}
+& \multirow{2}{*}{ASSD(mm) $\downarrow$} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+\cmidrule(lr){6-7} \cmidrule(lr){8-9}
+\cmidrule(lr){10-11} \cmidrule(lr){12-13}
+& Disc & Cup
+& Disc & Cup
+& Disc & Cup
+& Disc & Cup
+& Disc & Cup
+& Disc & Cup
+& & \\
+\midrule
+
+Before TTA
+& 74.07 & 73.73
+& 9.28 & 11.31
+& 70.69 & 74.77
+& 7.32 & 9.41
+& 68.32 & 68.26
+& 10.26 & 9.73
+& 71.64 & 9.55 \\
+
+Tent
+& 75.24 & 74.39
+& 9.56 & 11.52
+& 74.54 & 75.03
+& 7.64 & 9.69
+& 70.44 & 71.42
+& 10.78 & 10.21
+& 73.51 & 9.90 \\
+
+CoTTA
+& 80.47 & 77.29
+& 9.02 & 10.59
+& 76.39 & 79.87
+& 7.19 & 9.58
+& 72.99 & 74.67
+& 10.36 & 9.97
+& 76.95 & 9.45 \\
+
+VPTTA
+& 81.27 & 76.39
+& 8.32 & 9.63
+& 78.52 & 78.92
+& 6.87 & 9.14
+& 73.37 & 75.82
+& 9.32 & 7.52
+& 77.38 & 8.47 \\
+
+HybridTTA
+& 85.39 & 81.35
+& 8.02 & 9.57
+& 79.21 & 80.29
+& 6.48 & 8.87
+& \underline{81.78} & \underline{81.73}
+& 8.96 & \underline{6.15}
+& 81.62 & 8.01 \\
+
+GraTa
+& \underline{86.84} & \underline{81.82}
+& 7.54 & \underline{9.36}
+& 79.12 & 79.51
+& 6.54 & 7.36
+& 80.43 & 81.48
+& \textbf{6.13} & 6.94
+& 81.53 & 7.31 \\
+
+SicTTA
+& 86.21 & 81.64
+& \underline{6.93} & 9.49
+& \underline{79.56} & \textbf{82.68}
+& \underline{5.78} & \textbf{6.68}
+& 80.89 & 81.68
+& 8.45 & \textbf{5.73}
+& \underline{82.11} & \underline{7.18} \\
+
+\midrule
+
+Ours
+& \textbf{87.03} & \textbf{82.16}
+& \textbf{6.83} & \textbf{9.25}
+& \textbf{80.48} & \underline{80.61}
+& \textbf{5.72} & \underline{6.81}
+& \textbf{82.71} & \textbf{82.33}
+& \underline{6.49} & 6.27
+& \textbf{82.55} & \textbf{6.89} \\
+
+\bottomrule
+\end{tabular}
+}
+\end{table*}
+
+
+\begin{table*}[t]
+\centering
+\caption{Quantitative comparison on the M\&Ms 2D cardiac MRI segmentation task under different target domains. The best result is shown in bold, and the second best result is underlined.}
+\label{tab:mms2d_results}
+\scriptsize
+\renewcommand{\arraystretch}{1.12}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccccccccccccccccccc}
+\toprule
+\multirow{3}{*}{Method}
+& \multicolumn{6}{c}{Domain B}
+& \multicolumn{6}{c}{Domain C}
+& \multicolumn{6}{c}{Domain D}
+& \multicolumn{2}{c}{Average} \\
+\cmidrule(lr){2-7} \cmidrule(lr){8-13} \cmidrule(lr){14-19} \cmidrule(lr){20-21}
+& \multicolumn{3}{c}{Dice(\%) $\uparrow$}
+& \multicolumn{3}{c}{ASSD(mm) $\downarrow$}
+& \multicolumn{3}{c}{Dice(\%) $\uparrow$}
+& \multicolumn{3}{c}{ASSD(mm) $\downarrow$}
+& \multicolumn{3}{c}{Dice(\%) $\uparrow$}
+& \multicolumn{3}{c}{ASSD(mm) $\downarrow$}
+& \multirow{2}{*}{Dice(\%) $\uparrow$}
+& \multirow{2}{*}{ASSD(mm) $\downarrow$} \\
+\cmidrule(lr){2-4} \cmidrule(lr){5-7}
+\cmidrule(lr){8-10} \cmidrule(lr){11-13}
+\cmidrule(lr){14-16} \cmidrule(lr){17-19}
+& LV & MYO & RV
+& LV & MYO & RV
+& LV & MYO & RV
+& LV & MYO & RV
+& LV & MYO & RV
+& LV & MYO & RV
+& & \\
+\midrule
+
+Before TTA
+& 81.68 & 67.32 & 67.94
+& 4.28 & 4.31 & 5.12
+& 76.37 & 57.88 & 61.51
+& 5.25 & 5.57 & 5.64
+& 84.27 & 69.49 & 65.72
+& 3.38 & 3.62 & 5.49
+& 70.24 & 4.74 \\
+
+Tent
+& 84.97 & 72.41 & 54.72
+& 3.42 & 3.83 & 7.29
+& 77.93 & 50.64 & 52.73
+& 4.58 & 8.27 & 8.04
+& 66.45 & 50.32 & 51.77
+& 5.23 & 8.19 & 8.08
+& 62.44 & 6.33 \\
+
+CoTTA
+& 78.31 & 69.16 & 59.57
+& 5.52 & 6.81 & 7.99
+& 76.39 & 64.72 & 55.87
+& 6.43 & 7.42 & 8.29
+& 80.59 & 64.79 & 55.95
+& 5.08 & 7.81 & 8.14
+& 67.26 & 7.05 \\
+
+VPTTA
+& 83.26 & 74.13 & 66.29
+& 3.98 & 4.01 & 5.09
+& 81.87 & 69.52 & 65.63
+& 4.37 & 4.59 & 5.23
+& 84.25 & 70.31 & 65.29
+& 3.47 & 3.69 & 5.11
+& 73.39 & 4.39 \\
+
+HybridTTA
+& 85.01 & 79.04 & 70.57
+& 3.27 & 3.11 & 4.02
+& 84.22 & 75.12 & 67.63
+& 3.61 & 3.95 & 4.59
+& 84.61 & 75.37 & 69.97
+& 3.29 & 3.58 & 4.41
+& 76.84 & 3.76 \\
+
+GraTa
+& 85.31 & \underline{79.98} & 69.02
+& 3.17 & 3.05 & 3.98
+& 84.67 & \underline{77.05} & 66.35
+& 3.52 & 3.84 & \underline{4.36}
+& 84.55 & \underline{76.26} & 68.22
+& 3.31 & 3.64 & 4.37
+& 76.82 & 3.69 \\
+
+SicTTA
+& \underline{86.79} & 78.36 & \underline{72.38}
+& \underline{2.72} & \underline{2.68} & \underline{3.94}
+& \underline{85.56} & 74.21 & \underline{70.15}
+& \textbf{2.97} & \textbf{3.04} & 4.46
+& \underline{86.92} & 75.01 & \underline{70.85}
+& \underline{2.95} & \textbf{2.74} & \underline{4.15}
+& \underline{77.80} & \textbf{3.29} \\
+
+\midrule
+
+Ours
+& \textbf{87.79} & \textbf{80.84} & \textbf{75.89}
+& \textbf{2.67} & \textbf{2.61} & \textbf{3.30}
+& \textbf{86.87} & \textbf{77.91} & \textbf{72.47}
+& \underline{3.37} & \underline{3.60} & \textbf{4.32}
+& \textbf{87.07} & \textbf{77.41} & \textbf{73.51}
+& \textbf{2.83} & \underline{3.26} & \textbf{4.12}
+& \textbf{79.97} & \underline{3.34} \\
+
+\bottomrule
+\end{tabular}
+}
+\end{table*}
+
+\begin{table*}[t]
+\centering
+\caption{Quantitative comparison on fundus optic disc and cup segmentation under different target domains. The best result is shown in bold, and the second best result is underlined.}
+\label{tab:fundus_results}
+\scriptsize
+\renewcommand{\arraystretch}{1.12}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccccccccccccc}
+\toprule
+\multirow{3}{*}{Method}
+& \multicolumn{4}{c}{Seed 42}
+& \multicolumn{4}{c}{Seed 43}
+& \multicolumn{4}{c}{Seed 44}
+& \multicolumn{2}{c}{Average} \\
+\cmidrule(lr){2-5} \cmidrule(lr){6-9} \cmidrule(lr){10-13} \cmidrule(lr){14-15}
+& \multicolumn{2}{c}{Dice(\%) $\uparrow$}
+& \multicolumn{2}{c}{ASSD(mm) $\downarrow$}
+& \multicolumn{2}{c}{Dice(\%) $\uparrow$}
+& \multicolumn{2}{c}{ASSD(mm) $\downarrow$}
+& \multicolumn{2}{c}{Dice(\%) $\uparrow$}
+& \multicolumn{2}{c}{ASSD(mm) $\downarrow$}
+& \multirow{2}{*}{Dice(\%) $\uparrow$}
+& \multirow{2}{*}{ASSD(mm) $\downarrow$} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+\cmidrule(lr){6-7} \cmidrule(lr){8-9}
+\cmidrule(lr){10-11} \cmidrule(lr){12-13}
+& Disc & Cup
+& Disc & Cup
+& Disc & Cup
+& Disc & Cup
+& Disc & Cup
+& Disc & Cup
+& & \\
+\midrule
+
+Before TTA
+& 71.02 & 72.25
+& 8.95 & 10.14
+& 71.03 & 72.26
+& 8.95 & 10.15
+& 71.02 & 72.25
+& 8.95 & 10.15
+& 71.64 & 9.55 \\
+
+Tent
+& 72.64 & 71.37
+& 10.28 & 11.85
+& 72.55 & 71.14
+& 10.32 & 11.97
+& 72.48 & 71.26
+& 10.88 & 11.81
+& 71.91 & 11.19 \\
+
+CoTTA
+& 73.31 & 72.52
+& 9.51 & 10.97
+& 73.48 & 72.63
+& 9.79 & 11.02
+& 73.56 & 72.89
+& 9.36 & 10.98
+& 73.07 & 10.27 \\
+
+VPTTA
+& 75.85 & 74.27
+& 8.77 & 10.28
+& 75.56 & 74.43
+& 8.89 & 10.32
+& 75.62 & 74.66
+& 8.62 & 10.17
+& 75.07 & 9.51 \\
+
+HybridTTA
+& 75.47 & 77.97
+& 8.22 & 10.97
+& 75.21 & 77.29
+& 8.42 & 10.85
+& 75.58 & 77.73
+& 8.79 & 10.25
+& 76.54 & 9.58 \\
+
+GraTa
+& 76.45 & \underline{78.94}
+& \underline{7.39} & \underline{9.35}
+& 76.12 & \underline{78.51}
+& \underline{7.54} & \underline{9.36}
+& 76.44 & \underline{78.92}
+& \textbf{7.31} & \underline{8.94}
+& 77.56 & \underline{8.32} \\
+
+SicTTA
+& \underline{78.29} & 78.24
+& 7.92 & 9.49
+& \underline{76.13} & 76.54
+& 7.78 & 9.48
+& \underline{78.89} & 78.61
+& 7.45 & 9.73
+& \underline{77.78} & 8.64 \\
+
+\midrule
+
+Ours
+& \textbf{81.55} & \textbf{80.13}
+& \textbf{7.31} & \textbf{8.87}
+& \textbf{81.58} & \textbf{80.11}
+& \textbf{7.32} & \textbf{8.91}
+& \textbf{81.52} & \textbf{80.14}
+& \underline{7.37} & \textbf{8.82}
+& \textbf{80.84} & \textbf{8.10} \\
+
+\bottomrule
+\end{tabular}
+}
+\end{table*}
+
+
+
+\begin{table*}[t]
+\centering
+\caption{Quantitative comparison on the mixed domain M\&Ms 2D cardiac MRI segmentation task under different random seeds. The best result is shown in bold, and the second best result is underlined.}
+\label{tab:mms2d_mixed_seed_results}
+\scriptsize
+\renewcommand{\arraystretch}{1.12}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccccccccccccccccccc}
+\toprule
+\multirow{3}{*}{Method}
+& \multicolumn{6}{c}{Seed 42}
+& \multicolumn{6}{c}{Seed 43}
+& \multicolumn{6}{c}{Seed 44}
+& \multicolumn{2}{c}{Average} \\
+\cmidrule(lr){2-7} \cmidrule(lr){8-13} \cmidrule(lr){14-19} \cmidrule(lr){20-21}
+& \multicolumn{3}{c}{Dice(\%) $\uparrow$}
+& \multicolumn{3}{c}{ASSD(mm) $\downarrow$}
+& \multicolumn{3}{c}{Dice(\%) $\uparrow$}
+& \multicolumn{3}{c}{ASSD(mm) $\downarrow$}
+& \multicolumn{3}{c}{Dice(\%) $\uparrow$}
+& \multicolumn{3}{c}{ASSD(mm) $\downarrow$}
+& \multirow{2}{*}{Dice(\%) $\uparrow$}
+& \multirow{2}{*}{ASSD(mm) $\downarrow$} \\
+\cmidrule(lr){2-4} \cmidrule(lr){5-7}
+\cmidrule(lr){8-10} \cmidrule(lr){11-13}
+\cmidrule(lr){14-16} \cmidrule(lr){17-19}
+& LV & MYO & RV
+& LV & MYO & RV
+& LV & MYO & RV
+& LV & MYO & RV
+& LV & MYO & RV
+& LV & MYO & RV
+& & \\
+\midrule
+
+Before TTA
+& 80.77 & 64.91 & 65.06
+& 4.30 & 4.51 & 5.42
+& 80.79 & 64.94 & 65.11
+& 4.32 & 4.52 & 5.41
+& 80.75 & 64.88 & 65.02
+& 4.31 & 4.49 & 5.39
+& 70.25 & 4.74 \\
+
+Tent
+& 81.80 & 70.73 & 32.93
+& 4.62 & 7.01 & 8.23
+& 81.95 & 69.82 & 35.23
+& 4.36 & 6.82 & 7.94
+& 81.92 & 69.93 & 27.56
+& 4.45 & 6.71 & 7.83
+& 61.32 & 6.44 \\
+
+CoTTA
+& 81.92 & 63.99 & 54.56
+& 5.67 & 7.38 & 8.17
+& 80.85 & 64.76 & 54.21
+& 5.92 & 7.59 & 8.32
+& 81.93 & 64.15 & 54.72
+& 5.83 & 7.46 & 8.24
+& 66.79 & 7.18 \\
+
+VPTTA
+& 82.17 & 71.34 & 65.79
+& 3.98 & 4.17 & 5.19
+& 82.06 & 71.27 & 65.59
+& 4.13 & 4.26 & 5.31
+& 82.11 & 71.29 & 65.61
+& 4.05 & 4.24 & 5.26
+& 73.03 & 4.51 \\
+
+HybridTTA
+& 84.62 & 76.54 & 69.35
+& 3.48 & 3.69 & 4.51
+& 84.53 & 76.41 & 69.28
+& 3.52 & 3.74 & 4.58
+& 84.59 & 76.47 & 69.35
+& 3.57 & 3.77 & 4.62
+& 76.79 & 3.94 \\
+
+GraTa
+& 84.83 & \underline{77.75} & 67.85
+& 3.53 & 3.57 & 4.49
+& 84.76 & \underline{77.28} & 67.75
+& 3.61 & 3.64 & 4.63
+& 84.79 & \underline{77.69} & 67.76
+& 3.59 & 3.62 & 4.54
+& 76.72 & 3.91 \\
+
+SicTTA
+& \underline{85.43} & 75.46 & \underline{71.21}
+& \underline{2.94} & \textbf{2.91} & \underline{4.25}
+& \underline{85.38} & 75.31 & \underline{71.19}
+& \underline{3.01} & \textbf{2.98} & \underline{4.32}
+& \underline{85.46} & 75.37 & \underline{71.18}
+& \underline{2.97} & \textbf{2.95} & \underline{4.26}
+& \underline{77.33} & \underline{3.40} \\
+
+\midrule
+
+Ours
+& \textbf{87.38} & \textbf{79.26} & \textbf{74.44}
+& \textbf{2.89} & \underline{3.07} & \textbf{3.86}
+& \textbf{87.37} & \textbf{79.26} & \textbf{74.43}
+& \textbf{2.85} & \underline{3.05} & \textbf{3.79}
+& \textbf{87.38} & \textbf{79.25} & \textbf{74.45}
+& \textbf{2.87} & \underline{3.06} & \textbf{3.84}
+& \textbf{80.36} & \textbf{3.25} \\
+
+\bottomrule
+\end{tabular}
+}
+\end{table*}
+
+
+
+
+
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[
+    width=0.76\textwidth,
+    trim=5 5 5 5,
+    clip
+]{image/shift_dynamic_lr_timeline.png}
+\vspace{-0.6em}
+\caption{Shift-aware dynamic adaptation under mixed-domain test streams. The shift score is computed from the memory-bank distance and prediction entropy, enabling the model to identify potential domain changes and adjust the update strength accordingly.}
+\label{fig:shift_dynamic_timeline}
+\vspace{-0.8em}
+\end{figure*}
+
+
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[
+    width=0.82\textwidth,
+    trim=5 5 5 5,
+    clip
+]{image/tsne_bank_strategy_comparison.pdf}
+\vspace{-0.6em}
+\caption{t-SNE visualization of different memory-bank construction strategies under mixed-domain test streams. Compared with random selection and confidence-only selection, the proposed strategy stores more representative proxy samples across target domains.}
+\label{fig:tsne_bank_strategy}
+\vspace{-0.8em}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[
+    width=0.82\textwidth,
+    trim=5 5 5 5,
+    clip
+]{image/keshihua.png}
+\vspace{-0.6em}
+\caption{Qualitative comparison under mixed-domain test streams. The columns show the ground truth, source-only prediction, and segmentation results obtained by different test-time adaptation methods. Our method better preserves anatomical structures and reduces erroneous regions, demonstrating more reliable adaptation under arbitrarily ordered domain shifts.}
+\label{fig:keshihua}
+\vspace{-0.8em}
+\end{figure*}
+
+
+
+\subsection{Ablation Study}
+\vspace{-0.3em}
+
+\begin{table}[!t]
+\centering
+\setlength{\abovecaptionskip}{2pt}
+\setlength{\belowcaptionskip}{3pt}
+\caption{Ablation study of the key components on the fundus segmentation task under different random seeds. The reported value is the mean Dice (\%) across disc and cup segmentation.}
+\label{tab:ablation_key_components}
+\vspace{-0.4em}
+\scriptsize
+\renewcommand{\arraystretch}{1.08}
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{cccccccc}
+\toprule
+\multicolumn{4}{c}{Component}
+& \multicolumn{4}{c}{Dice(\%) $\uparrow$} \\
+\cmidrule(lr){1-4} \cmidrule(lr){5-8}
+Trust
+& Affinity
+& Dynamic LR
+& $\mathcal{L}_{style}$
+& Seed 42 & Seed 43 & Seed 44 & Avg. \\
+\midrule
+
+-- & -- & \checkmark & --
+& 76.32 & 76.47 & 76.71 & 76.50 \\
+
+\checkmark & \checkmark & -- & \checkmark
+& 78.39 & 78.22 & 78.34 & 78.32 \\
+
+\checkmark & \checkmark & \checkmark & \checkmark
+& \textbf{80.95} & \textbf{80.84} & \textbf{80.83} & \textbf{80.87} \\
+
+\bottomrule
+\end{tabular}
+\vspace{-0.9em}
+\end{table}
+
+Table~\ref{tab:ablation_key_components} reports the ablation results of the proposed key components on the fundus segmentation task. The dynamic-learning-rate-only variant obtains an average Dice of 76.50\%, showing that shift-aware update strength can improve adaptation to some extent. However, this variant does not explicitly exploit reliable historical target samples, and therefore provides limited guidance for each incoming test image.
+
+After introducing prediction certainty, source affinity and the proxy-based style loss, the average Dice increases to 78.32\%. This result suggests that the proposed proxy guidance is beneficial for online adaptation. Prediction certainty selects samples with reliable pseudo predictions, while source affinity measures their compatibility with the stored source-domain knowledge. Their combination allows the memory bank to retain more reliable proxy candidates. The style loss then uses the selected proxy to regularize the current image in the feature-style space, which provides sample-specific guidance beyond the self-training objective.
+
+By further incorporating the dynamic learning rate, the full model achieves the highest average Dice of 80.87\%. Compared with the proxy-guided variant without dynamic learning rate, the full model improves the average Dice by 2.55 percentage points. Compared with using the dynamic learning rate alone, the improvement reaches 4.37 percentage points. These results indicate that the proposed proxy-guided adaptation and shift-aware update control are complementary: the former determines reliable guidance from the memory bank, while the latter adjusts the update strength according to the current sample's adaptation risk. The consistent gains across different random seeds further demonstrate the robustness of the proposed design under mixed-domain test streams.
+
+\subsection{Analysis of Mixed-Domain Adaptation Behavior}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth,trim=5 5 5 5,clip]{image/proxy_fundus_mms.png}
+\caption{
+Proxy admission analysis on Fundus and M\&Ms. 
+High source affinity and high prediction certainty generally correspond to larger positive proxy utility.
+}
+\label{fig:proxy_admission_analysis}
+\end{figure}
+To further analyze why the proposed method is effective under mixed-domain test streams, we visualize the shift-aware adaptation process and the memory-bank construction behavior. Fig.~\ref{fig:shift_dynamic_timeline} shows the dynamic shift score along the mixed-domain test stream. Since the shift score is computed from the memory-bank distance and prediction entropy, it increases when the current sample deviates from the reliable samples stored in the memory bank or produces uncertain predictions. This indicates that the proposed shift detector can reflect potential domain changes without requiring domain labels, and provides a basis for dynamically adjusting the update strength.
+
+Fig.~\ref{fig:proxy_fundus_mms} visualizes the proxy samples selected by different memory-bank construction strategies. Random selection tends to store scattered samples, while confidence-only selection may focus on easy samples and fail to provide sufficient coverage across target domains. In contrast, the proposed strategy jointly considers prediction certainty and source affinity, allowing the memory bank to retain more representative proxy samples from different target domains. This supports more reliable proxy retrieval for each incoming test image under arbitrarily ordered mixed-domain streams.
+Fig.~Y further analyzes the effectiveness of the proposed proxy admission criterion. 
+Each point denotes a target sample, where the horizontal axis represents source affinity $R$ and the vertical axis represents prediction certainty $T$. 
+The color indicates the proxy utility measured by the Dice improvement after using the sample as a proxy, and cross markers denote harmful proxies with negative adaptation gains. 
+As shown in both Fundus and M\&Ms datasets, samples located in the high-affinity and high-certainty region generally yield larger positive proxy utility and are selected by the proposed admission strategy. 
+In contrast, samples with either low source affinity or low prediction certainty are more likely to provide limited or harmful guidance. 
+These observations support the complementary roles of source affinity and prediction certainty: the former filters distributionally unreliable samples, while the latter filters prediction-unreliable samples.
+\section{Discussion}
+
+The experimental results show that the proposed proxy-guided test-time adaptation framework is particularly effective under mixed-domain test streams, where target samples from different domains arrive in arbitrary order. This setting is more challenging than standard domain-wise adaptation because adjacent samples are not necessarily distributionally similar. Therefore, directly adapting the model according to the current sample or recent samples may introduce unreliable supervision and accumulate errors. In contrast, our method explicitly maintains a proxy memory bank and retrieves a compatible historical target sample to guide each incoming image. This reduces the dependence on temporal continuity and allows the current sample to be adapted with a more relevant target-domain reference.
+
+The proxy admission strategy is designed to ensure that the memory bank stores reliable and useful target samples. Source affinity evaluates whether a target sample remains compatible with the source-domain knowledge using feature style, image statistics, and low-frequency descriptors. Prediction certainty further evaluates whether the current prediction is reliable by combining teacher confidence and teacher-anchor agreement. These two criteria are complementary: source affinity suppresses distributionally unreliable samples, while prediction certainty suppresses prediction-unreliable samples. Their combination helps the memory bank retain proxy candidates that are both source-compatible and suitable for subsequent adaptation.
+
+The proposed proxy retrieval and shift-aware update strategy further improve adaptation reliability. For each incoming image, the framework retrieves a proxy according to both appearance compatibility and structure compatibility. Appearance compatibility captures domain-related visual shifts, while class-wise prototype compatibility provides task-relevant anatomical guidance. During adaptation, the selected proxy provides appearance-level and prototype-level constraints, together with teacher-student consistency and entropy minimization. Meanwhile, the shift-aware controller estimates the sample-specific adaptation strength using proxy matching distance and prediction entropy. A safety gate suppresses risky updates when the current sample has low prediction certainty, high entropy, weak teacher-anchor agreement, or unreliable proxy matching. As a result, each test image undergoes only a single controlled update, balancing adaptation flexibility and update safety.
+
+The proposed framework follows the source-free test-time adaptation setting. During adaptation, no source images, source labels, or target annotations are accessed. Only compact source-domain descriptors precomputed after source training are used for source affinity estimation, which is more practical for clinical deployment where raw source data may be unavailable. Nevertheless, the method still has several limitations. First, the quality of source-domain descriptors may affect proxy admission when the source domain is highly heterogeneous. Second, the memory bank depends on the availability of reliable target samples in the test stream; when early target samples are severely shifted or low quality, proxy guidance may be less informative. Third, the current implementation is evaluated with a 2D U-Net backbone, and extending the framework to 3D segmentation networks, transformer-based architectures, and broader clinical tasks remains an important direction for future work.
+
+
+\section*{Conclusion}
+
+In this paper, we proposed a proxy-guided test-time adaptation framework for source-free cross-domain medical image segmentation under mixed-domain test streams. The proposed method dynamically constructs a proxy memory bank through source affinity and prediction certainty, retrieves appearance- and structure-compatible proxy samples for each incoming image, and performs a single controlled update with a shift-aware adaptation controller. Extensive experiments on fundus optic disc/cup segmentation and cardiac MRI segmentation demonstrate that our method consistently improves over source-only inference and existing test-time adaptation methods, especially when target samples from different domains arrive in arbitrary order. These results indicate that reliable proxy selection and proxy-guided online adaptation provide an effective solution for robust medical image segmentation in realistic clinical deployment scenarios.
+
+
+
+
+
+
+
+
+
+
+
+
+@inproceedings{wang2021tent,
+  title={{Tent}: Fully test-time adaptation by entropy minimization},
+  author={Wang, Dequan and Shelhamer, Evan and Liu, Shaoteng and Olshausen, Bruno and Darrell, Trevor},
+  booktitle={Proc. Int. Conf. Learn. Representations},
+  year={2021}
+}
+@inproceedings{DBLP:conf/cvpr/0013FGD22,
+  author       = {Qin Wang and
+                  Olga Fink and
+                  Luc Van Gool and
+                  Dengxin Dai},
+  title        = {Continual Test-Time Domain Adaptation},
+  booktitle    = {{IEEE/CVF} Conference on Computer Vision and Pattern Recognition,
+                  {CVPR} 2022, New Orleans, LA, USA, June 18-24, 2022},
+  pages        = {7191--7201},
+  publisher    = {{IEEE}},
+  year         = {2022},
+  url          = {https://doi.org/10.1109/CVPR52688.2022.00706},
+  doi          = {10.1109/CVPR52688.2022.00706},
+  timestamp    = {Sun, 19 Jan 2025 13:39:04 +0100},
+  biburl       = {https://dblp.org/rec/conf/cvpr/0013FGD22.bib},
+  bibsource    = {dblp computer science bibliography, https://dblp.org}
+}
+@inproceedings{DBLP:conf/cvpr/DoblerM023,
+  author       = {Mario D{\"{o}}bler and
+                  Robert A. Marsden and
+                  Bin Yang},
+  title        = {Robust Mean Teacher for Continual and Gradual Test-Time Adaptation},
+  booktitle    = {{IEEE/CVF} Conference on Computer Vision and Pattern Recognition,
+                  {CVPR} 2023, Vancouver, BC, Canada, June 17-24, 2023},
+  pages        = {7704--7714},
+  publisher    = {{IEEE}},
+  year         = {2023},
+  url          = {https://doi.org/10.1109/CVPR52729.2023.00744},
+  doi          = {10.1109/CVPR52729.2023.00744},
+  timestamp    = {Mon, 28 Aug 2023 16:14:40 +0200},
+  biburl       = {https://dblp.org/rec/conf/cvpr/DoblerM023.bib},
+  bibsource    = {dblp computer science bibliography, https://dblp.org}
+  }
+@inproceedings{DBLP:conf/nips/GongJKKSL22,
+  author={Taesik Gong and Jongheon Jeong and Taewon Kim and Yewon Kim and Jinwoo Shin and Sung-Ju Lee},
+  title={NOTE: Robust Continual Test-time Adaptation Against Temporal Correlation},
+  year={2022},
+  cdate={1640995200000},
+  url={http://papers.nips.cc/paper_files/paper/2022/hash/ae6c7dbd9429b3a75c41b5fb47e57c9e-Abstract-Conference.html},
+  booktitle={NeurIPS},
+}
+@inproceedings{DBLP:conf/cvpr/SongLKC23,
+  author       = {Junha Song and
+                  Jungsoo Lee and
+                  In So Kweon and
+                  Sungha Choi},
+  title        = {EcoTTA: Memory-Efficient Continual Test-Time Adaptation via Self-Distilled
+                  Regularization},
+  booktitle    = {{IEEE/CVF} Conference on Computer Vision and Pattern Recognition,
+                  {CVPR} 2023, Vancouver, BC, Canada, June 17-24, 2023},
+  pages        = {11920--11929},
+  publisher    = {{IEEE}},
+  year         = {2023},
+  url          = {https://doi.org/10.1109/CVPR52729.2023.01147},
+  doi          = {10.1109/CVPR52729.2023.01147},
+  timestamp    = {Tue, 07 Apr 2026 20:21:50 +0200},
+  biburl       = {https://dblp.org/rec/conf/cvpr/SongLKC23.bib},
+  bibsource    = {dblp computer science bibliography, https://dblp.org}
+}
+@inproceedings{DBLP:conf/nips/Press0KB23,
+  author={Ori Press and Steffen Schneider and Matthias Kümmerer and Matthias Bethge},
+  title={RDumb: A simple approach that questions our progress in continual test-time adaptation},
+  year={2023},
+  cdate={1672531200000},
+  url={http://papers.nips.cc/paper_files/paper/2023/hash/7d640f377893fc5f22b5610e175ef7c3-Abstract-Conference.html},
+  booktitle={NeurIPS},
+  crossref={conf/nips/2023}
+}
+@ARTICLE{9830762,
+  author={Yang, Hongzheng and Chen, Cheng and Jiang, Meirui and Liu, Quande and Cao, Jianfeng and Heng, Pheng Ann and Dou, Qi},
+  journal={IEEE Transactions on Medical Imaging}, 
+  title={DLTTA: Dynamic Learning Rate for Test-Time Adaptation on Cross-Domain Medical Images}, 
+  year={2022},
+  volume={41},
+  number={12},
+  pages={3575-3586},
+  keywords={Adaptation models;Data models;Training;Predictive models;Training data;Computational modeling;Task analysis;Test-time adaptation;cross-domain medical image analysis;distribution shift;dynamic learning rate},
+  doi={10.1109/TMI.2022.3191535}}
+@inproceedings{DBLP:conf/cvpr/ChenPYLX24,
+  author       = {Ziyang Chen and
+                  Yongsheng Pan and
+                  Yiwen Ye and
+                  Mengkang Lu and
+                  Yong Xia},
+  title        = {Each Test Image Deserves {A} Specific Prompt: Continual Test-Time
+                  Adaptation for 2D Medical Image Segmentation},
+  booktitle    = {{IEEE/CVF} Conference on Computer Vision and Pattern Recognition,
+                  {CVPR} 2024, Seattle, WA, USA, June 16-22, 2024},
+  pages        = {11184--11193},
+  publisher    = {{IEEE}},
+  year         = {2024},
+  url          = {https://doi.org/10.1109/CVPR52733.2024.01063},
+  doi          = {10.1109/CVPR52733.2024.01063},
+  timestamp    = {Mon, 07 Jul 2025 12:20:29 +0200},
+  biburl       = {https://dblp.org/rec/conf/cvpr/ChenPYLX24.bib},
+  bibsource    = {dblp computer science bibliography, https://dblp.org}
+}
+@article{WU2026103859,
+title = {SicTTA: Single image continual test time adaptation for medical image segmentation},
+journal = {Medical Image Analysis},
+volume = {108},
+pages = {103859},
+year = {2026},
+issn = {1361-8415},
+doi = {https://doi.org/10.1016/j.media.2025.103859},
+url = {https://www.sciencedirect.com/science/article/pii/S1361841525004050},
+author = {Jianghao Wu and Xinya Liu and Guotai Wang and Shaoting Zhang},
+keywords = {Test time adaptation, Medical image segmentation, Unsupervised domain adaption, Fundus image segmentation},
+abstract = {Test Time Adaptation (TTA) enhances model robustness by adapting to unseen domains during testing. Existing methods typically rely on large batch sizes or pseudo-label generation, which are often impractical in clinical settings where data is limited and subject to continual distribution shifts. Moreover, pseudo-labels can fail to align with the source domain distribution, leading to unreliable results. To address these challenges, we propose SicTTA, a novel approach for single-image continual test time adaptation in medical image segmentation. SicTTA introduces Class Compact Density (CCD) analysis to estimate uncertainty and select Source-Friendly Target (SFT) images that align closely with the source model’s knowledge. We maintain an SFT image and feature pool, managed with a first-in-first-out strategy to handle size constraints. For each non-SFT image, Source-Aligned Batch Enhancement (SABE) selects the top K images based on latent feature similarity, creating an enhanced batch that improves statistics normalization. Additionally, Similarity-driven Feature Fusion (SFF) aligns the test image with the enhanced batch’s distribution, preserving crucial features. SicTTA outperforms seven state-of-the-art TTA methods in fundus image and heart structure segmentation across a sequence of target domains, achieving Dice score improvements of 8.22 and 8.15 percentage points over the source model, respectively.}
+}
+@inproceedings{DBLP:conf/aaai/ChenYPX25,
+  author       = {Ziyang Chen and
+                  Yiwen Ye and
+                  Yongsheng Pan and
+                  Yong Xia},
+  editor       = {Toby Walsh and
+                  Julie Shah and
+                  Zico Kolter},
+  title        = {Gradient Alignment Improves Test-Time Adaptation for Medical Image
+                  Segmentation},
+  booktitle    = {Thirty-Ninth {AAAI} Conference on Artificial Intelligence, Thirty-Seventh
+                  Conference on Innovative Applications of Artificial Intelligence,
+                  Fifteenth Symposium on Educational Advances in Artificial Intelligence,
+                  {AAAI} 2025, Philadelphia, PA, USA, February 25 - March 4, 2025},
+  pages        = {2429--2437},
+  publisher    = {{AAAI} Press},
+  year         = {2025},
+  url          = {https://doi.org/10.1609/aaai.v39i3.32244},
+  doi          = {10.1609/AAAI.V39I3.32244},
+  timestamp    = {Wed, 18 Mar 2026 17:07:12 +0100},
+  biburl       = {https://dblp.org/rec/conf/aaai/ChenYPX25.bib},
+  bibsource    = {dblp computer science bibliography, https://dblp.org}
+}
+@inproceedings{DBLP:conf/iccv/ParkPKM25,
+  author       = {Hyewon Park and
+                  Hyejin Park and
+                  Jueun Ko and
+                  Dongbo Min},
+  title        = {Hybrid-Tta: Continual Test-Time Adaptation Via Dynamic Domain Shift
+                  Detection},
+  booktitle    = {{IEEE/CVF} International Conference on Computer Vision, {ICCV} 2025,
+                  Honolulu, HI, USA, October 19-25, 2025},
+  pages        = {2877--2886},
+  publisher    = {{IEEE}},
+  year         = {2025},
+  url          = {https://doi.org/10.1109/ICCV51701.2025.00276},
+  doi          = {10.1109/ICCV51701.2025.00276},
+  timestamp    = {Wed, 13 May 2026 10:42:25 +0200},
+  biburl       = {https://dblp.org/rec/conf/iccv/ParkPKM25.bib},
+  bibsource    = {dblp computer science bibliography, https://dblp.org}
+}
+@inproceedings{DBLP:conf/iclr/SunX000024,
+  author       = {Haopeng Sun and
+                  Lumin Xu and
+                  Sheng Jin and
+                  Ping Luo and
+                  Chen Qian and
+                  Wentao Liu},
+  title        = {{PROGRAM:} PROtotype GRAph Model based Pseudo-Label Learning for Test-Time
+                  Adaptation},
+  booktitle    = {The Twelfth International Conference on Learning Representations,
+                  {ICLR} 2024, Vienna, Austria, May 7-11, 2024},
+  publisher    = {OpenReview.net},
+  year         = {2024},
+  url          = {https://openreview.net/forum?id=x5LvBK43wg},
+  timestamp    = {Wed, 07 Aug 2024 17:11:53 +0200},
+  biburl       = {https://dblp.org/rec/conf/iclr/SunX000024.bib},
+  bibsource    = {dblp computer science bibliography, https://dblp.org}
+}
+@inproceedings{Sivaswamy2015ACR,
+  title={A Comprehensive Retinal Image Dataset for the Assessment of Glaucoma from the Optic Nerve Head Analysis},
+  author={Jayanthi Sivaswamy and Arunava Chakravarty and Gopal Datt Joshi and Tabish A. Syed},
+  year={2015},
+  url={https://api.semanticscholar.org/CorpusID:29553360}
+}
+@inproceedings{DBLP:conf/cbms/FumeroASSG11,
+  author       = {Francisco Fumero and
+                  Silvia Alay{\'{o}}n and
+                  Jos{\'{e}} L. S{\'{a}}nchez and
+                  Jos{\'{e}} F. Sigut and
+                  M. Gonz{\'{a}}lez{-}Hern{\'{a}}ndez},
+  title        = {{RIM-ONE:} An open retinal image database for optic nerve evaluation},
+  booktitle    = {Proceedings of the 24th {IEEE} International Symposium on Computer-Based
+                  Medical Systems, 27-30 June, 2011, Bristol, United Kingdom},
+  pages        = {1--6},
+  publisher    = {{IEEE} Computer Society},
+  year         = {2011},
+  url          = {https://doi.org/10.1109/CBMS.2011.5999143},
+  doi          = {10.1109/CBMS.2011.5999143},
+  timestamp    = {Mon, 03 Mar 2025 20:59:15 +0100},
+  biburl       = {https://dblp.org/rec/conf/cbms/FumeroASSG11.bib},
+  bibsource    = {dblp computer science bibliography, https://dblp.org}
+}
+@article{ORLANDO2020101570,
+title = {REFUGE Challenge: A unified framework for evaluating automated methods for glaucoma assessment from fundus photographs},
+journal = {Medical Image Analysis},
+volume = {59},
+pages = {101570},
+year = {2020},
+issn = {1361-8415},
+doi = {https://doi.org/10.1016/j.media.2019.101570},
+url = {https://www.sciencedirect.com/science/article/pii/S1361841519301100},
+author = {José Ignacio Orlando and Huazhu Fu and João {Barbosa Breda} and Karel {van Keer} and Deepti R. Bathula and Andrés Diaz-Pinto and Ruogu Fang and Pheng-Ann Heng and Jeyoung Kim and JoonHo Lee and Joonseok Lee and Xiaoxiao Li and Peng Liu and Shuai Lu and Balamurali Murugesan and Valery Naranjo and Sai Samarth R. Phaye and Sharath M. Shankaranarayana and Apoorva Sikka and Jaemin Son and Anton {van den Hengel} and Shujun Wang and Junyan Wu and Zifeng Wu and Guanghui Xu and Yongli Xu and Pengshuai Yin and Fei Li and Xiulan Zhang and Yanwu Xu and Hrvoje Bogunović},
+keywords = {Glaucoma, Fundus photography, Deep learning, Image segmentation, Image classification},
+abstract = {Glaucoma is one of the leading causes of irreversible but preventable blindness in working age populations. Color fundus photography (CFP) is the most cost-effective imaging modality to screen for retinal disorders. However, its application to glaucoma has been limited to the computation of a few related biomarkers such as the vertical cup-to-disc ratio. Deep learning approaches, although widely applied for medical image analysis, have not been extensively used for glaucoma assessment due to the limited size of the available data sets. Furthermore, the lack of a standardize benchmark strategy makes difficult to compare existing methods in a uniform way. In order to overcome these issues we set up the Retinal Fundus Glaucoma Challenge, REFUGE (https://refuge.grand-challenge.org), held in conjunction with MICCAI 2018. The challenge consisted of two primary tasks, namely optic disc/cup segmentation and glaucoma classification. As part of REFUGE, we have publicly released a data set of 1200 fundus images with ground truth segmentations and clinical glaucoma labels, currently the largest existing one. We have also built an evaluation framework to ease and ensure fairness in the comparison of different models, encouraging the development of novel techniques in the field. 12 teams qualified and participated in the online challenge. This paper summarizes their methods and analyzes their corresponding results. In particular, we observed that two of the top-ranked teams outperformed two human experts in the glaucoma classification task. Furthermore, the segmentation results were in general consistent with the ground truth annotations, with complementary outcomes that can be further exploited by ensembling the results.}
+}
+@ARTICLE{9458279,
+  author={Campello, Víctor M. and Gkontra, Polyxeni and Izquierdo, Cristian and Martín-Isla, Carlos and Sojoudi, Alireza and Full, Peter M. and Maier-Hein, Klaus and Zhang, Yao and He, Zhiqiang and Ma, Jun and Parreño, Mario and Albiol, Alberto and Kong, Fanwei and Shadden, Shawn C. and Acero, Jorge Corral and Sundaresan, Vaanathi and Saber, Mina and Elattar, Mustafa and Li, Hongwei and Menze, Bjoern and Khader, Firas and Haarburger, Christoph and Scannell, Cian M. and Veta, Mitko and Carscadden, Adam and Punithakumar, Kumaradevan and Liu, Xiao and Tsaftaris, Sotirios A. and Huang, Xiaoqiong and Yang, Xin and Li, Lei and Zhuang, Xiahai and Viladés, David and Descalzo, Martín L. and Guala, Andrea and Mura, Lucia La and Friedrich, Matthias G. and Garg, Ria and Lebel, Julie and Henriques, Filipe and Karakas, Mahir and Çavuş, Ersin and Petersen, Steffen E. and Escalera, Sergio and Seguí, Santi and Rodríguez-Palomares, José F. and Lekadir, Karim},
+  journal={IEEE Transactions on Medical Imaging}, 
+  title={Multi-Centre, Multi-Vendor and Multi-Disease Cardiac Segmentation: The M&Ms Challenge}, 
+  year={2021},
+  volume={40},
+  number={12},
+  pages={3543-3554},
+  keywords={Image segmentation;Heart;Training;Hospitals;Deep learning;Biomedical engineering;Protocols;Cardiovascular magnetic resonance;image segmentation;deep learning;generalizability;data augmentation;domain adaption;public dataset},
+  doi={10.1109/TMI.2021.3090082}}
+@inproceedings{DBLP:conf/miccai/RonnebergerFB15,
+  author       = {Olaf Ronneberger and
+                  Philipp Fischer and
+                  Thomas Brox},
+  editor       = {Nassir Navab and
+                  Joachim Hornegger and
+                  William M. Wells III and
+                  Alejandro F. Frangi},
+  title        = {U-Net: Convolutional Networks for Biomedical Image Segmentation},
+  booktitle    = {Medical Image Computing and Computer-Assisted Intervention - {MICCAI}
+                  2015 - 18th International Conference Munich, Germany, October 5 -
+                  9, 2015, Proceedings, Part {III}},
+  series       = {Lecture Notes in Computer Science},
+  pages        = {234--241},
+  publisher    = {Springer},
+  year         = {2015},
+  url          = {https://doi.org/10.1007/978-3-319-24574-4\_28},
+  doi          = {10.1007/978-3-319-24574-4\_28},
+  timestamp    = {Mon, 03 Jan 2022 22:36:27 +0100},
+  biburl       = {https://dblp.org/rec/conf/miccai/RonnebergerFB15.bib},
+  bibsource    = {dblp computer science bibliography, https://dblp.org}
+}
+@ARTICLE{9557808,
+  author={Guan, Hao and Liu, Mingxia},
+  journal={IEEE Transactions on Biomedical Engineering}, 
+  title={Domain Adaptation for Medical Image Analysis: A Survey}, 
+  year={2022},
+  volume={69},
+  number={3},
+  pages={1173-1185},
+  keywords={Biomedical imaging;Image analysis;Task analysis;Adaptation models;Transfer learning;Magnetic resonance imaging;Image segmentation;Domain adaptation;domain shift;machine learning;deep learning;medical image analysis},
+  doi={10.1109/TBME.2021.3117407}}
+
+@inproceedings{Tarvainen2017MeanTA,
+  title={Mean teachers are better role models: Weight-averaged consistency targets improve semi-supervised deep learning results},
+  author={Antti Tarvainen and Harri Valpola},
+  booktitle={Neural Information Processing Systems},
+  year={2017},
+  url={https://api.semanticscholar.org/CorpusID:263861232}
+}
+@inproceedings{DBLP:conf/iccv/00020SG23,
+  author       = {Jian Zhang and
+                  Lei Qi and
+                  Yinghuan Shi and
+                  Yang Gao},
+  title        = {DomainAdaptor: {A} Novel Approach to Test-time Adaptation},
+  booktitle    = {{IEEE/CVF} International Conference on Computer Vision, {ICCV} 2023,
+                  Paris, France, October 1-6, 2023},
+  pages        = {18925--18935},
+  publisher    = {{IEEE}},
+  year         = {2023},
+  url          = {https://doi.org/10.1109/ICCV51070.2023.01739},
+  doi          = {10.1109/ICCV51070.2023.01739},
+  timestamp    = {Wed, 29 Oct 2025 15:16:11 +0100},
+  biburl       = {https://dblp.org/rec/conf/iccv/00020SG23.bib},
+  bibsource    = {dblp computer science bibliography, https://dblp.org}
+}
+@inproceedings{DBLP:conf/cvpr/0001S20,
+  author       = {Yanchao Yang and
+                  Stefano Soatto},
+  title        = {{FDA:} Fourier Domain Adaptation for Semantic Segmentation},
+  booktitle    = {2020 {IEEE/CVF} Conference on Computer Vision and Pattern Recognition,
+                  {CVPR} 2020, Seattle, WA, USA, June 13-19, 2020},
+  pages        = {4084--4094},
+  publisher    = {Computer Vision Foundation / {IEEE}},
+  year         = {2020},
+  url          = {https://openaccess.thecvf.com/content\_CVPR\_2020/html/Yang\_FDA\_Fourier\_Domain\_Adaptation\_for\_Semantic\_Segmentation\_CVPR\_2020\_paper.html},
+  doi          = {10.1109/CVPR42600.2020.00414},
+  timestamp    = {Tue, 31 Aug 2021 14:00:04 +0200},
+  biburl       = {https://dblp.org/rec/conf/cvpr/0001S20.bib},
+  bibsource    = {dblp computer science bibliography, https://dblp.org}
+}
+@inproceedings{DBLP:conf/iccv/HuangB17,
+  author       = {Xun Huang and
+                  Serge J. Belongie},
+  title        = {Arbitrary Style Transfer in Real-Time with Adaptive Instance Normalization},
+  booktitle    = {{IEEE} International Conference on Computer Vision, {ICCV} 2017, Venice,
+                  Italy, October 22-29, 2017},
+  pages        = {1510--1519},
+  publisher    = {{IEEE} Computer Society},
+  year         = {2017},
+  url          = {https://doi.org/10.1109/ICCV.2017.167},
+  doi          = {10.1109/ICCV.2017.167},
+  timestamp    = {Fri, 27 Feb 2026 07:44:49 +0100},
+  biburl       = {https://dblp.org/rec/conf/iccv/HuangB17.bib},
+  bibsource    = {dblp computer science bibliography, https://dblp.org}
+}

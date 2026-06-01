@@ -1,0 +1,1912 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KnowGuard Agent Chat</title>
+  <style>
+    :root {
+      --bg: #f6f8f7;
+      --bg-2: #eef6f4;
+      --panel: #ffffff;
+      --panel-soft: #f8fafc;
+      --line: #e5e7eb;
+      --line-strong: #d7dee5;
+      --text: #0f172a;
+      --muted: #64748b;
+      --muted-2: #94a3b8;
+      --accent: #0f766e;
+      --accent-2: #14b8a6;
+      --accent-dark: #0b5f59;
+      --accent-soft: #e6f7f4;
+      --danger: #b42318;
+      --danger-soft: #fff1f2;
+      --warning: #b45309;
+      --warning-soft: #fff7ed;
+      --success: #0f766e;
+      --success-soft: #ecfdf5;
+      --shadow: 0 16px 42px rgba(15, 23, 42, .08);
+      --shadow-sm: 0 8px 24px rgba(15, 23, 42, .06);
+      --radius: 16px;
+      --radius-sm: 12px;
+      --header-h: 64px;
+      --sidebar-w: 268px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 18% 0%, rgba(20, 184, 166, .10), transparent 34%),
+        linear-gradient(180deg, var(--bg-2), var(--bg) 40%, #fbfcfd);
+      font-family: Inter, "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+      overflow: hidden;
+    }
+    input, textarea, button { font: inherit; }
+    button { border: 0; }
+    h1, h2, h3, p { margin: 0; }
+
+    .icon {
+      width: 18px;
+      height: 18px;
+      flex: 0 0 auto;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+    }
+
+    .topbar {
+      position: fixed;
+      inset: 0 0 auto 0;
+      height: var(--header-h);
+      display: grid;
+      grid-template-columns: var(--sidebar-w) minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 18px;
+      padding: 10px 20px;
+      background: rgba(255, 255, 255, .78);
+      border-bottom: 1px solid rgba(226, 232, 240, .9);
+      backdrop-filter: blur(18px);
+      z-index: 30;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      color: #fff;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 12px 26px rgba(15, 118, 110, .22);
+    }
+    .brand-title { display: grid; gap: 2px; min-width: 0; }
+    .brand-title strong { font-size: 15px; letter-spacing: 0; }
+    .subtle {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .page-title {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      color: var(--text);
+      font-weight: 760;
+      min-width: 0;
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .app {
+      height: 100vh;
+      padding-top: var(--header-h);
+      display: grid;
+      grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+      min-width: 0;
+    }
+    body.sidebar-collapsed {
+      --sidebar-w: 72px;
+    }
+    body.sidebar-collapsed .topbar {
+      grid-template-columns: var(--sidebar-w) minmax(0, 1fr) auto;
+    }
+    body.sidebar-collapsed .sidebar-label,
+    body.sidebar-collapsed .section-body,
+    body.sidebar-collapsed .section-meta,
+    body.sidebar-collapsed .brand-title {
+      display: none;
+    }
+    body.sidebar-collapsed .sidebar {
+      padding: 14px 10px;
+    }
+    body.sidebar-collapsed .section-toggle {
+      justify-content: center;
+      padding: 12px;
+    }
+    body.sidebar-collapsed .section-toggle .chevron {
+      display: none;
+    }
+
+    .sidebar {
+      height: calc(100vh - var(--header-h));
+      padding: 16px;
+      border-right: 1px solid rgba(226, 232, 240, .9);
+      overflow-y: auto;
+      background: rgba(255, 255, 255, .58);
+      backdrop-filter: blur(16px);
+    }
+    .side-stack {
+      display: grid;
+      gap: 10px;
+    }
+    .sidebar-section {
+      border: 1px solid rgba(226, 232, 240, .92);
+      border-radius: var(--radius);
+      background: rgba(255,255,255,.86);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, .035);
+      overflow: hidden;
+    }
+    .section-toggle {
+      width: 100%;
+      min-height: 52px;
+      padding: 12px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      color: var(--text);
+      background: transparent;
+      box-shadow: none;
+      cursor: pointer;
+      transition: background .18s ease;
+    }
+    .section-toggle:hover { background: #f8fafc; }
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .section-title strong {
+      display: block;
+      font-size: 13px;
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .section-meta {
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 168px;
+    }
+    .section-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .chevron { color: var(--muted-2); transition: transform .18s ease; }
+    .sidebar-section.is-open .chevron { transform: rotate(90deg); }
+    .section-body {
+      display: none;
+      padding: 0 12px 12px;
+      animation: fadeSlide .18s ease both;
+    }
+    .sidebar-section.is-open .section-body { display: grid; gap: 10px; }
+
+    .field-grid { display: grid; gap: 10px; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    label {
+      display: block;
+      margin: 0 0 5px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 720;
+    }
+    input, textarea {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      color: var(--text);
+      outline: none;
+      transition: border-color .16s ease, box-shadow .16s ease, background .16s ease;
+    }
+    input {
+      height: 38px;
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+    input:focus, textarea:focus {
+      border-color: rgba(15, 118, 110, .55);
+      box-shadow: 0 0 0 4px rgba(20, 184, 166, .11);
+    }
+    input[readonly] {
+      background: var(--panel-soft);
+      color: var(--accent-dark);
+    }
+
+    .btn, button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 38px;
+      padding: 9px 12px;
+      border-radius: 12px;
+      color: #fff;
+      background: var(--accent);
+      cursor: pointer;
+      box-shadow: 0 10px 22px rgba(15, 118, 110, .18);
+      transition: transform .16s ease, background .16s ease, box-shadow .16s ease, opacity .16s ease;
+    }
+    .btn:hover, button:hover {
+      transform: translateY(-1px);
+      background: var(--accent-dark);
+      box-shadow: 0 13px 28px rgba(15, 118, 110, .22);
+    }
+    .btn:active, button:active { transform: translateY(0); }
+    button:disabled { opacity: .48; cursor: not-allowed; transform: none; }
+    .secondary, .ghost, .icon-btn {
+      background: #fff;
+      color: var(--text);
+      border: 1px solid var(--line);
+      box-shadow: none;
+    }
+    .secondary:hover, .ghost:hover, .icon-btn:hover {
+      background: #f8fafc;
+      color: var(--accent);
+      box-shadow: 0 8px 20px rgba(15, 23, 42, .05);
+    }
+    .ghost {
+      min-height: 34px;
+      padding: 7px 10px;
+      color: var(--muted);
+      background: transparent;
+      border-color: transparent;
+    }
+    .icon-btn {
+      width: 38px;
+      min-width: 38px;
+      height: 38px;
+      padding: 0;
+      border-radius: 12px;
+    }
+    .compact-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      width: fit-content;
+      max-width: 100%;
+      min-height: 24px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid #e2e8f0;
+      background: #f8fafc;
+      color: #475569;
+      font-size: 11px;
+      font-weight: 720;
+      white-space: nowrap;
+    }
+    .badge.good { background: var(--success-soft); color: var(--success); border-color: #bbf7d0; }
+    .badge.warn { background: var(--warning-soft); color: var(--warning); border-color: #fed7aa; }
+    .badge.danger { background: var(--danger-soft); color: var(--danger); border-color: #fecdd3; }
+    .badge.accent { background: var(--accent-soft); color: var(--accent); border-color: rgba(20, 184, 166, .18); }
+
+    .summary-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .mini-stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .mini-stat {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel-soft);
+      padding: 10px;
+    }
+    .mini-stat strong {
+      display: block;
+      font-size: 17px;
+      line-height: 1.1;
+    }
+    .mini-stat span {
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .upload-entry {
+      display: grid;
+      gap: 9px;
+    }
+    .dropzone {
+      display: none;
+      min-height: 116px;
+      border: 1px dashed var(--line-strong);
+      border-radius: var(--radius);
+      background: linear-gradient(180deg, #fff, #f8fbfa);
+      padding: 18px 14px;
+      text-align: center;
+      color: var(--muted);
+      transition: border-color .18s ease, background .18s ease, transform .18s ease;
+    }
+    .dropzone.is-open { display: grid; place-items: center; gap: 6px; }
+    .dropzone.dragover {
+      border-color: var(--accent-2);
+      background: var(--accent-soft);
+      transform: translateY(-1px);
+    }
+    .hidden-input { display: none; }
+    .doc-list {
+      max-height: 310px;
+      overflow: auto;
+      display: grid;
+      gap: 8px;
+      padding-right: 2px;
+    }
+    .doc-item {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #fff;
+      padding: 9px 9px 9px 10px;
+      transition: background .16s ease, border-color .16s ease, box-shadow .16s ease;
+    }
+    .doc-item:hover, .doc-item.active {
+      background: #f8fbfa;
+      border-color: rgba(20, 184, 166, .28);
+      box-shadow: 0 8px 20px rgba(15, 23, 42, .05);
+    }
+    .doc-main {
+      min-width: 0;
+      background: transparent;
+      color: var(--text);
+      box-shadow: none;
+      padding: 0;
+      min-height: 0;
+      justify-content: flex-start;
+      text-align: left;
+      display: grid;
+      gap: 6px;
+    }
+    .doc-main:hover { transform: none; box-shadow: none; background: transparent; }
+    .doc-name {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      font-size: 13px;
+      font-weight: 720;
+    }
+    .doc-name span:last-child {
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .doc-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .delete-doc {
+      width: 30px;
+      height: 30px;
+      min-width: 30px;
+      min-height: 30px;
+      padding: 0;
+      opacity: 0;
+      color: var(--danger);
+      border-color: transparent;
+      background: transparent;
+      box-shadow: none;
+    }
+    .doc-item:hover .delete-doc { opacity: 1; }
+    .delete-doc:hover {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border-color: #fecdd3;
+      box-shadow: none;
+    }
+
+    .chat-shell {
+      position: relative;
+      min-width: 0;
+      height: calc(100vh - var(--header-h));
+      display: grid;
+      grid-template-rows: 1fr auto;
+      padding: 22px 24px 18px;
+    }
+    .chat {
+      min-height: 0;
+      overflow-y: auto;
+      scroll-behavior: smooth;
+      padding: 10px min(5vw, 72px) 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .welcome {
+      max-width: 760px;
+      margin: 6vh auto 10px;
+      text-align: center;
+      color: var(--muted);
+      animation: fadeSlide .22s ease both;
+    }
+    .welcome-mark {
+      width: 58px;
+      height: 58px;
+      margin: 0 auto 18px;
+      display: grid;
+      place-items: center;
+      border-radius: 20px;
+      color: var(--accent);
+      background: rgba(230, 247, 244, .9);
+      border: 1px solid rgba(20, 184, 166, .18);
+    }
+    .welcome h1 {
+      margin-bottom: 8px;
+      font-size: clamp(28px, 4vw, 42px);
+      font-weight: 780;
+      letter-spacing: 0;
+      color: var(--text);
+    }
+
+    .message {
+      display: flex;
+      width: 100%;
+      animation: fadeSlide .2s ease both;
+    }
+    .message.user { justify-content: flex-end; }
+    .message.assistant { justify-content: flex-start; }
+    .bubble {
+      max-width: min(760px, 72%);
+      border-radius: 22px;
+      padding: 14px 16px;
+      line-height: 1.68;
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+    .user .bubble {
+      color: #fff;
+      background: linear-gradient(135deg, var(--accent), #0891b2);
+      border-bottom-right-radius: 8px;
+      box-shadow: 0 14px 28px rgba(15, 118, 110, .18);
+    }
+    .assistant .bubble {
+      color: var(--text);
+      background: rgba(255, 255, 255, .94);
+      border: 1px solid rgba(226, 232, 240, .9);
+      border-bottom-left-radius: 8px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, .055);
+    }
+    .bubble h1, .bubble h2, .bubble h3 {
+      margin: 8px 0 6px;
+      font-size: 16px;
+      line-height: 1.35;
+    }
+    .bubble ul, .bubble ol { margin: 8px 0; padding-left: 22px; }
+    .bubble li { margin: 3px 0; }
+    .bubble blockquote {
+      margin: 10px 0;
+      padding: 8px 12px;
+      border-left: 3px solid var(--accent-2);
+      background: #f8fafc;
+      color: var(--muted);
+      border-radius: 10px;
+    }
+    .bubble pre {
+      margin: 10px 0;
+      padding: 12px;
+      overflow: auto;
+      border-radius: 14px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .bubble code {
+      padding: 2px 5px;
+      border-radius: 7px;
+      background: #eef2f7;
+      font-size: 12px;
+    }
+    .bubble pre code { padding: 0; background: transparent; }
+
+    .answer-footer {
+      margin-top: 12px;
+      padding-top: 11px;
+      border-top: 1px solid var(--line);
+      display: grid;
+      gap: 10px;
+    }
+    .footer-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .source-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      min-width: 0;
+    }
+    .source-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 210px;
+      min-height: 28px;
+      padding: 5px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: #f8fafc;
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .source-chip span {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .chunk-panel {
+      display: none;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .chunk-panel.is-open { display: grid; }
+    .chunk-card, .trace-item {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #fff;
+      padding: 10px;
+    }
+    .chunk-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 5px;
+      font-weight: 760;
+      font-size: 12px;
+    }
+    .chunk-snippet {
+      margin-top: 7px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+    .miss-card {
+      border: 1px solid #fed7aa;
+      border-radius: 16px;
+      background: #fff7ed;
+      color: #9a3412;
+      padding: 12px;
+      display: grid;
+      gap: 10px;
+    }
+    .miss-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 780;
+      color: #9a3412;
+    }
+    .miss-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .composer-wrap {
+      width: min(920px, calc(100% - 24px));
+      margin: 0 auto;
+      display: grid;
+      gap: 8px;
+    }
+    .asr-panel {
+      display: none;
+      border: 1px solid rgba(20, 184, 166, .22);
+      border-radius: 14px;
+      padding: 10px 12px;
+      background: rgba(255, 255, 255, .9);
+      color: var(--muted);
+      box-shadow: var(--shadow-sm);
+      font-size: 12px;
+    }
+    .asr-panel.show { display: grid; gap: 8px; }
+    .asr-changes {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .composer {
+      border: 1px solid rgba(203, 213, 225, .9);
+      border-radius: 24px;
+      background: rgba(255, 255, 255, .95);
+      box-shadow: 0 18px 50px rgba(15, 23, 42, .10);
+      padding: 10px;
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+    }
+    .composer textarea {
+      flex: 1;
+      min-height: 44px;
+      max-height: 160px;
+      resize: none;
+      border: 0;
+      box-shadow: none;
+      padding: 11px 6px;
+      background: transparent;
+      line-height: 1.55;
+      font-size: 14px;
+    }
+    .composer textarea:focus { box-shadow: none; border-color: transparent; }
+    .composer-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 44px;
+      margin-bottom: 0;
+      flex: 0 0 auto;
+    }
+    .mic-btn, .send-btn {
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 0;
+      border-radius: 15px;
+      align-self: center;
+    }
+    .mic-btn {
+      background: #fff;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      box-shadow: none;
+      position: relative;
+    }
+    .mic-btn:hover {
+      background: #f8fafc;
+      color: var(--accent);
+      box-shadow: var(--shadow-sm);
+    }
+    .mic-btn.recording {
+      color: #dc2626;
+      border-color: #fecaca;
+      background: #fff1f2;
+      animation: micPulse 1.2s ease-in-out infinite;
+    }
+    .mic-btn.transcribing {
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .send-btn {
+      color: #fff;
+      background: var(--accent);
+      border: 1px solid transparent;
+    }
+    .composer-help {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 8px;
+      color: var(--muted-2);
+      font-size: 11px;
+    }
+
+    .drawer-scrim {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, .18);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .18s ease;
+      z-index: 40;
+    }
+    body.trace-open .drawer-scrim {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .trace-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      height: 100vh;
+      width: min(420px, calc(100vw - 18px));
+      background: rgba(255, 255, 255, .98);
+      border-left: 1px solid var(--line);
+      box-shadow: -18px 0 48px rgba(15, 23, 42, .12);
+      transform: translateX(102%);
+      transition: transform .2s ease;
+      z-index: 50;
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+    body.trace-open .trace-drawer { transform: translateX(0); }
+    .drawer-head {
+      min-height: 68px;
+      padding: 16px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .drawer-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .drawer-title strong { display: block; font-size: 15px; }
+    .drawer-body {
+      min-height: 0;
+      overflow-y: auto;
+      padding: 14px;
+      display: grid;
+      align-content: start;
+      gap: 10px;
+    }
+    .trace-section {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: #fff;
+      overflow: hidden;
+    }
+    .trace-section .section-toggle {
+      min-height: 50px;
+      padding: 11px 12px;
+    }
+    .trace-section .section-body {
+      padding: 0 12px 12px;
+    }
+    .trace-section.is-open .section-body {
+      display: grid;
+      gap: 9px;
+    }
+    .steps {
+      display: grid;
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .steps li {
+      display: grid;
+      grid-template-columns: 24px 1fr;
+      gap: 8px;
+      align-items: start;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .dot {
+      width: 24px;
+      height: 24px;
+      display: grid;
+      place-items: center;
+      border-radius: 999px;
+      color: var(--accent);
+      background: var(--accent-soft);
+      font-weight: 760;
+      font-size: 11px;
+    }
+    .source-panel {
+      display: grid;
+      gap: 8px;
+    }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes micPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, .18); }
+      50% { box-shadow: 0 0 0 8px rgba(220, 38, 38, 0); }
+    }
+
+    @media (max-width: 1100px) {
+      .topbar { grid-template-columns: auto 1fr auto; }
+      .app { grid-template-columns: minmax(0, 1fr); }
+      .sidebar {
+        position: fixed;
+        top: var(--header-h);
+        bottom: 0;
+        left: 0;
+        width: 294px;
+        z-index: 35;
+        transform: translateX(-105%);
+        transition: transform .2s ease;
+        box-shadow: 18px 0 44px rgba(15, 23, 42, .12);
+      }
+      body.mobile-nav-open .sidebar { transform: translateX(0); }
+      body.sidebar-collapsed { --sidebar-w: 72px; }
+      .brand-title { display: none; }
+      .page-title { justify-content: flex-start; }
+      .chat-shell { padding: 16px 14px; }
+      .chat { padding-inline: 4px; }
+      .bubble { max-width: 88%; }
+    }
+    @media (max-width: 640px) {
+      .topbar {
+        padding: 9px 12px;
+        gap: 8px;
+      }
+      .top-actions .model-badge,
+      .top-actions .space-badge {
+        display: none;
+      }
+      .page-title span:last-child { display: none; }
+      .bubble { max-width: 94%; }
+      .composer-wrap { width: 100%; }
+      .composer { border-radius: 20px; }
+      .composer-help { flex-direction: column; gap: 2px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <button id="collapseLeftBtn" class="icon-btn" title="Toggle sidebar" type="button"><span data-icon="panel-left"></span></button>
+      <div class="brand-mark"><span data-icon="shield"></span></div>
+      <div class="brand-title">
+        <strong>KnowGuard</strong>
+        <span class="subtle">Secure Knowledge RAG Agent</span>
+      </div>
+    </div>
+    <div class="page-title"><span data-icon="bot"></span><span>Agent Chat</span></div>
+    <div class="top-actions">
+      <span class="badge accent model-badge">Qwen + RAG</span>
+      <button id="modeBtn" class="secondary" type="button" title="Toggle answer mode"><span data-icon="shield-check"></span><span id="modeLabel">Strict RAG</span></button>
+      <span id="spaceBadge" class="badge space-badge">demo-space</span>
+      <button id="traceBtn" class="secondary" type="button"><span data-icon="activity"></span><span>Trace</span></button>
+    </div>
+  </header>
+
+  <div class="app">
+    <aside class="sidebar">
+      <div class="side-stack">
+        <section class="sidebar-section is-open" data-section="workspace">
+          <button class="section-toggle" type="button">
+            <span class="section-title">
+              <span class="section-icon"><span data-icon="briefcase"></span></span>
+              <span class="sidebar-label"><strong>Workspace</strong><span id="workspaceMeta" class="section-meta">demo-space · Ready · Top-K 5</span></span>
+            </span>
+            <span class="chevron" data-icon="chevron-right"></span>
+          </button>
+          <div class="section-body">
+            <div class="summary-row">
+              <span class="badge good">Ready</span>
+              <span id="topKBadge" class="badge">Top-K 5</span>
+            </div>
+            <div class="field-grid">
+              <div>
+                <label for="userId">User ID</label>
+                <input id="userId" value="demo-user" />
+              </div>
+              <div>
+                <label for="spaceId">Space ID</label>
+                <input id="spaceId" value="demo-space" />
+              </div>
+              <div class="two-col">
+                <div>
+                  <label for="topK">Top-K</label>
+                  <input id="topK" type="number" min="1" max="12" value="5" />
+                </div>
+                <div>
+                  <label for="status">Status</label>
+                  <input id="status" value="Ready" readonly />
+                </div>
+              </div>
+            </div>
+            <div class="compact-actions">
+              <button id="createSpaceBtn" class="secondary" type="button"><span data-icon="folder-plus"></span>Create</button>
+              <button id="statsBtn" class="secondary" type="button"><span data-icon="refresh"></span>Refresh</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="sidebar-section is-open" data-section="upload">
+          <button class="section-toggle" type="button">
+            <span class="section-title">
+              <span class="section-icon"><span data-icon="upload"></span></span>
+              <span class="sidebar-label"><strong>Upload</strong><span class="section-meta">Files / folder import</span></span>
+            </span>
+            <span class="chevron" data-icon="chevron-right"></span>
+          </button>
+          <div class="section-body">
+            <div class="upload-entry">
+              <button id="pickFileBtn" type="button"><span data-icon="file-up"></span>Upload Documents</button>
+              <div class="compact-actions">
+                <button id="pickFolderBtn" class="secondary" type="button"><span data-icon="folder"></span>Folder</button>
+                <button id="toggleDropzoneBtn" class="secondary" type="button"><span data-icon="box"></span>Dropzone</button>
+              </div>
+              <div id="dropzone" class="dropzone">
+                <div>
+                  <strong>Drop files here</strong>
+                  <div class="subtle">MD, TXT, LaTeX, CSV, Excel, PDF, Word, PPT</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <input id="fileInput" class="hidden-input" type="file" accept=".md,.markdown,.txt,.tex,.latex,.csv,.xlsx,.xlsm,.pdf,.docx,.pptx" multiple />
+        <input id="folderInput" class="hidden-input" type="file" webkitdirectory multiple />
+
+        <section class="sidebar-section" data-section="library">
+          <button class="section-toggle" type="button">
+            <span class="section-title">
+              <span class="section-icon"><span data-icon="book"></span></span>
+              <span class="sidebar-label"><strong>Knowledge Base</strong><span id="libraryMeta" class="section-meta">No documents yet</span></span>
+            </span>
+            <span class="chevron" data-icon="chevron-right"></span>
+          </button>
+          <div class="section-body">
+            <div class="mini-stats">
+              <div class="mini-stat"><strong id="docCount">0</strong><span>Documents</span></div>
+              <div class="mini-stat"><strong id="chunkCount">0</strong><span>Chunks</span></div>
+            </div>
+            <button id="viewLibraryBtn" class="secondary" type="button"><span data-icon="library"></span>View library</button>
+            <div id="docs" class="doc-list" hidden></div>
+          </div>
+        </section>
+
+        <section class="sidebar-section" data-section="actions">
+          <button class="section-toggle" type="button">
+            <span class="section-title">
+              <span class="section-icon"><span data-icon="sparkles"></span></span>
+              <span class="sidebar-label"><strong>Quick Actions</strong><span class="section-meta">Chat utilities</span></span>
+            </span>
+            <span class="chevron" data-icon="chevron-right"></span>
+          </button>
+          <div class="section-body">
+            <div class="compact-actions">
+              <button id="clearBtn" class="secondary" type="button"><span data-icon="trash"></span>Clear</button>
+              <button id="sampleBtn" class="secondary" type="button"><span data-icon="wand"></span>Sample</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </aside>
+
+    <main class="chat-shell">
+      <section id="chat" class="chat"></section>
+      <section class="composer-wrap">
+        <div id="asrPanel" class="asr-panel">
+          <div id="asrSummary"></div>
+          <div id="asrChanges" class="asr-changes"></div>
+          <div id="asrWarnings"></div>
+        </div>
+        <div class="composer">
+          <textarea id="question" placeholder="Ask your knowledge base..." rows="1"></textarea>
+          <div class="composer-actions">
+            <button id="micBtn" class="mic-btn" title="Voice input" type="button"><span data-icon="mic"></span></button>
+            <button id="sendBtn" class="send-btn" title="Send" type="button"><span data-icon="arrow-up"></span></button>
+          </div>
+        </div>
+        <div class="composer-help">
+          <span>Enter to send · Shift+Enter for newline</span>
+          <span>Answers stay grounded in uploaded knowledge.</span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="drawerScrim" class="drawer-scrim"></div>
+  <aside class="trace-drawer" aria-label="RAG Trace Inspector">
+    <header class="drawer-head">
+      <div class="drawer-title">
+        <span class="section-icon"><span data-icon="activity"></span></span>
+        <div>
+          <strong>RAG Inspector</strong>
+          <div class="subtle">Security, retrieval, sources</div>
+        </div>
+      </div>
+      <button id="closeTraceBtn" class="icon-btn" title="Close trace" type="button"><span data-icon="x"></span></button>
+    </header>
+    <section class="drawer-body">
+      <section id="securityCard" class="trace-section is-open">
+        <button class="section-toggle" type="button">
+          <span class="section-title">
+            <span class="section-icon"><span data-icon="shield-check"></span></span>
+            <span><strong>Prompt Security</strong><span id="securityState" class="section-meta">No request yet.</span></span>
+          </span>
+          <span id="securityBadge" class="badge">Idle</span>
+        </button>
+        <div class="section-body">
+          <div id="securityDetail" class="subtle">Prompt Security Gateway status will appear after a request.</div>
+        </div>
+      </section>
+
+      <section class="trace-section">
+        <button class="section-toggle" type="button">
+          <span class="section-title">
+            <span class="section-icon"><span data-icon="route"></span></span>
+            <span><strong>Retrieval Trace</strong><span class="section-meta">Agent execution steps</span></span>
+          </span>
+          <span class="chevron" data-icon="chevron-right"></span>
+        </button>
+        <div class="section-body"><ul id="traceSteps" class="steps"></ul></div>
+      </section>
+
+      <section class="trace-section">
+        <button class="section-toggle" type="button">
+          <span class="section-title">
+            <span class="section-icon"><span data-icon="link"></span></span>
+            <span><strong>Sources</strong><span class="section-meta">Cited chunks</span></span>
+          </span>
+          <span id="sourcesBadge" class="badge">0</span>
+        </button>
+        <div class="section-body">
+          <div id="sourcePanel" class="source-panel">
+            <div class="subtle">Ask a question to inspect cited chunks.</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="trace-section">
+        <button class="section-toggle" type="button">
+          <span class="section-title">
+            <span class="section-icon"><span data-icon="mic"></span></span>
+            <span><strong>ASR Trace</strong><span class="section-meta">Voice correction hints</span></span>
+          </span>
+          <span class="chevron" data-icon="chevron-right"></span>
+        </button>
+        <div class="section-body">
+          <div id="asrTrace" class="subtle">Voice transcript correction details will appear after voice input.</div>
+        </div>
+      </section>
+    </section>
+  </aside>
+
+  <script>
+    const icons = {
+      "activity": '<svg class="icon" viewBox="0 0 24 24"><path d="M22 12h-4l-3 8-6-16-3 8H2"/></svg>',
+      "arrow-up": '<svg class="icon" viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>',
+      "book": '<svg class="icon" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z"/></svg>',
+      "bot": '<svg class="icon" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M9 14h.01"/><path d="M15 14h.01"/><path d="M10 17h4"/></svg>',
+      "box": '<svg class="icon" viewBox="0 0 24 24"><path d="m21 8-9-5-9 5 9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>',
+      "briefcase": '<svg class="icon" viewBox="0 0 24 24"><path d="M10 6V5a2 2 0 0 1 2-2h0a2 2 0 0 1 2 2v1"/><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 12h18"/></svg>',
+      "chevron-right": '<svg class="icon" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
+      "file": '<svg class="icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>',
+      "file-up": '<svg class="icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg>',
+      "folder": '<svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+      "folder-plus": '<svg class="icon" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v5"/><path d="M9.5 13.5h5"/></svg>',
+      "library": '<svg class="icon" viewBox="0 0 24 24"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>',
+      "link": '<svg class="icon" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+      "mic": '<svg class="icon" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><path d="M12 17v5"/><path d="M8 22h8"/></svg>',
+      "panel-left": '<svg class="icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>',
+      "refresh": '<svg class="icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-15-6.7L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15 6.7L21 16"/><path d="M16 16h5v5"/></svg>',
+      "route": '<svg class="icon" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M12 19h2a4 4 0 0 0 4-4V8"/><path d="M6 16V9a4 4 0 0 1 4-4h5"/></svg>',
+      "shield": '<svg class="icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>',
+      "shield-check": '<svg class="icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>',
+      "sparkles": '<svg class="icon" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8L4 11l6.1 2.2L12 19l1.9-5.8L20 11l-6.1-2.2Z"/><path d="M5 3v4"/><path d="M3 5h4"/><path d="M19 17v4"/><path d="M17 19h4"/></svg>',
+      "trash": '<svg class="icon" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5"/><path d="M14 11v5"/></svg>',
+      "upload": '<svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M20 16v4H4v-4"/></svg>',
+      "wand": '<svg class="icon" viewBox="0 0 24 24"><path d="m15 4 5 5"/><path d="M14 5 3 16l5 5L19 10"/><path d="M4 3v4"/><path d="M2 5h4"/><path d="M20 17v4"/><path d="M18 19h4"/></svg>',
+      "x": '<svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>'
+    };
+    document.querySelectorAll('[data-icon]').forEach(node => {
+      node.innerHTML = icons[node.dataset.icon] || '';
+    });
+
+    const chat = document.getElementById('chat');
+    const question = document.getElementById('question');
+    const sendBtn = document.getElementById('sendBtn');
+    const micBtn = document.getElementById('micBtn');
+    const asrPanel = document.getElementById('asrPanel');
+    const asrSummary = document.getElementById('asrSummary');
+    const asrChanges = document.getElementById('asrChanges');
+    const asrWarnings = document.getElementById('asrWarnings');
+    const asrTrace = document.getElementById('asrTrace');
+    const statusInput = document.getElementById('status');
+    const fileInput = document.getElementById('fileInput');
+    const folderInput = document.getElementById('folderInput');
+    const dropzone = document.getElementById('dropzone');
+    const sourcePanel = document.getElementById('sourcePanel');
+    const traceSteps = document.getElementById('traceSteps');
+    const securityCard = document.getElementById('securityCard');
+    const securityState = document.getElementById('securityState');
+    const securityDetail = document.getElementById('securityDetail');
+    const securityBadge = document.getElementById('securityBadge');
+    const sourcesBadge = document.getElementById('sourcesBadge');
+    const spaceBadge = document.getElementById('spaceBadge');
+    const topKBadge = document.getElementById('topKBadge');
+    const workspaceMeta = document.getElementById('workspaceMeta');
+    const libraryMeta = document.getElementById('libraryMeta');
+    const docCount = document.getElementById('docCount');
+    const chunkCount = document.getElementById('chunkCount');
+    const storageKey = 'knowguard.chat.v3';
+    const layoutKey = 'knowguard.layout.v2';
+    let activeDocumentName = '';
+    let answerMode = localStorage.getItem('knowguard.answer_mode') || 'strict_rag';
+    let pendingRetrieval = {};
+    let lastAskedQuestion = localStorage.getItem('knowguard.last_question') || '';
+    let conversationId = Number(localStorage.getItem('knowguard.conversation_id') || 0) || null;
+    let recognition = null;
+    let recording = false;
+
+    function initSections() {
+      document.querySelectorAll('.sidebar-section, .trace-section').forEach(section => {
+        const toggle = section.querySelector(':scope > .section-toggle');
+        if (!toggle) return;
+        toggle.addEventListener('click', event => {
+          if (event.target.closest('#securityBadge, #sourcesBadge')) return;
+          section.classList.toggle('is-open');
+        });
+      });
+    }
+
+    function loadLayout() {
+      const state = JSON.parse(localStorage.getItem(layoutKey) || '{}');
+      if (state.sidebarCollapsed) document.body.classList.add('sidebar-collapsed');
+    }
+    function saveLayout() {
+      localStorage.setItem(layoutKey, JSON.stringify({
+        sidebarCollapsed: document.body.classList.contains('sidebar-collapsed')
+      }));
+    }
+    function toggleSidebar() {
+      if (window.innerWidth <= 1100) {
+        document.body.classList.toggle('mobile-nav-open');
+      } else {
+        document.body.classList.toggle('sidebar-collapsed');
+        saveLayout();
+      }
+    }
+    function openTrace() { document.body.classList.add('trace-open'); }
+    function closeTrace() { document.body.classList.remove('trace-open'); }
+
+    function config() {
+      const topK = Number(document.getElementById('topK').value || 5);
+      return {
+        user_id: document.getElementById('userId').value.trim() || 'demo-user',
+        space_id: document.getElementById('spaceId').value.trim() || 'demo-space',
+        top_k: topK
+      };
+    }
+    function requestPayload(extra = {}) {
+      return {...config(), answer_mode: answerMode, ...extra};
+    }
+    function syncMode() {
+      const label = document.getElementById('modeLabel');
+      label.textContent = answerMode === 'hybrid' ? 'Hybrid' : 'Strict RAG';
+      localStorage.setItem('knowguard.answer_mode', answerMode);
+    }
+    function syncHeader() {
+      const cfg = config();
+      spaceBadge.textContent = cfg.space_id;
+      topKBadge.textContent = `Top-K ${cfg.top_k}`;
+      workspaceMeta.textContent = `${cfg.space_id} · Ready · Top-K ${cfg.top_k}`;
+    }
+    function setStatus(text) { statusInput.value = text; }
+    function saveChat() { localStorage.setItem(storageKey, chat.innerHTML); }
+    function statusBadge(text, tone = '') {
+      return `<span class="badge ${tone}">${escapeHtml(text)}</span>`;
+    }
+    function setSendDisabled() {
+      sendBtn.disabled = !question.value.trim();
+    }
+    function autoResize() {
+      question.style.height = 'auto';
+      question.style.height = Math.min(question.scrollHeight, 160) + 'px';
+      setSendDisabled();
+    }
+
+    function showASRNotice(data) {
+      const changed = data.changed_terms || [];
+      const warnings = data.warnings || [];
+      asrPanel.classList.add('show');
+      asrSummary.innerHTML = changed.length
+        ? '已根据知识库术语修正语音识别结果，请确认后发送。'
+        : '语音识别完成，请确认后发送。';
+      asrChanges.innerHTML = '';
+      changed.forEach(item => {
+        const chip = document.createElement('span');
+        chip.className = 'badge accent';
+        chip.textContent = `${item.from} -> ${item.to}`;
+        asrChanges.appendChild(chip);
+      });
+      asrWarnings.innerHTML = '';
+      if (data.low_confidence) {
+        const warn = document.createElement('div');
+        warn.className = 'badge warn';
+        warn.textContent = '语音识别结果可能不准确，请确认后发送。';
+        asrWarnings.appendChild(warn);
+      }
+      warnings.forEach(text => {
+        const warn = document.createElement('div');
+        warn.className = 'subtle';
+        warn.textContent = text;
+        asrWarnings.appendChild(warn);
+      });
+      asrTrace.innerHTML = `
+        <div>${statusBadge(data.low_confidence ? 'Low confidence' : 'Ready', data.low_confidence ? 'warn' : 'good')}</div>
+        <div class="subtle">Raw: ${escapeHtml(data.text || '')}</div>
+        <div class="subtle">Corrected: ${escapeHtml(data.corrected_text || '')}</div>
+        <div class="subtle">Terms: ${escapeHtml((data.domain_terms_used || []).slice(0, 10).join(', ') || 'none')}</div>
+      `;
+    }
+    function clearASRNotice() {
+      asrPanel.classList.remove('show');
+      asrSummary.textContent = '';
+      asrChanges.innerHTML = '';
+      asrWarnings.innerHTML = '';
+    }
+
+    function loadChat() {
+      chat.innerHTML = localStorage.getItem(storageKey) || '';
+      if (!chat.innerHTML) {
+        const welcome = document.createElement('div');
+        welcome.className = 'welcome';
+        welcome.innerHTML = `
+          <div class="welcome-mark">${icons.bot}</div>
+          <h1>Ask your knowledge base</h1>
+          <p>Upload documents, ask grounded questions, then inspect sources and security trace only when you need them.</p>
+        `;
+        chat.appendChild(welcome);
+      }
+      hydrateChatActions();
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function hydrateChatActions() {
+      chat.querySelectorAll('.upload-relevant').forEach(button => {
+        button.onclick = () => {
+          document.querySelector('[data-section="upload"]').classList.add('is-open');
+          document.body.classList.remove('sidebar-collapsed');
+          fileInput.click();
+        };
+      });
+      chat.querySelectorAll('.ask-hybrid').forEach(button => {
+        button.onclick = askLastQuestionWithHybrid;
+      });
+      chat.querySelectorAll('.view-trace').forEach(button => {
+        button.onclick = openTrace;
+      });
+    }
+
+    function ensureNoWelcome() {
+      const welcome = chat.querySelector('.welcome');
+      if (welcome) welcome.remove();
+    }
+
+    function renderMarkdown(text) {
+      let safe = escapeHtml(text || '');
+      const blocks = [];
+      safe = safe.replace(/```([\s\S]*?)```/g, (_, code) => {
+        const id = `@@CODE${blocks.length}@@`;
+        blocks.push(`<pre><code>${code.trim()}</code></pre>`);
+        return id;
+      });
+      safe = safe.replace(/`([^`]+)`/g, '<code>$1</code>');
+      const lines = safe.split('\n');
+      const out = [];
+      let inList = false;
+      for (const rawLine of lines) {
+        const line = rawLine.trimEnd();
+        const bullet = line.match(/^\s*[-*]\s+(.*)$/);
+        const ordered = line.match(/^\s*\d+\.\s+(.*)$/);
+        if (bullet || ordered) {
+          if (!inList) { out.push('<ul>'); inList = true; }
+          out.push(`<li>${bullet ? bullet[1] : ordered[1]}</li>`);
+          continue;
+        }
+        if (inList) { out.push('</ul>'); inList = false; }
+        if (/^###\s+/.test(line)) out.push(`<h3>${line.replace(/^###\s+/, '')}</h3>`);
+        else if (/^##\s+/.test(line)) out.push(`<h2>${line.replace(/^##\s+/, '')}</h2>`);
+        else if (/^#\s+/.test(line)) out.push(`<h1>${line.replace(/^#\s+/, '')}</h1>`);
+        else if (/^&gt;\s+/.test(line)) out.push(`<blockquote>${line.replace(/^&gt;\s+/, '')}</blockquote>`);
+        else if (line.trim()) out.push(`<p>${line}</p>`);
+        else out.push('<br>');
+      }
+      if (inList) out.push('</ul>');
+      let html = out.join('');
+      blocks.forEach((block, index) => {
+        html = html.replace(`@@CODE${index}@@`, block);
+      });
+      return html;
+    }
+
+    function addMessage(role, text, sources = [], blocked = false, id = '') {
+      ensureNoWelcome();
+      const wrap = document.createElement('div');
+      wrap.className = `message ${role}`;
+      if (id) wrap.id = id;
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      bubble.innerHTML = role === 'assistant' ? renderMarkdown(text) : escapeHtml(text);
+      if (role === 'assistant') {
+        bubble.appendChild(renderAnswerFooter(sources, blocked));
+      }
+      wrap.appendChild(bubble);
+      chat.appendChild(wrap);
+      chat.scrollTop = chat.scrollHeight;
+      saveChat();
+      return {wrap, bubble};
+    }
+
+    function renderAnswerFooter(sources = [], blocked = false) {
+      const footer = document.createElement('div');
+      footer.className = 'answer-footer';
+      const status = pendingRetrieval.retrieval_status || '';
+      const mode = pendingRetrieval.answer_mode || answerMode;
+      const gatePassed = pendingRetrieval.relevance_gate_passed !== false;
+      if (mode === 'strict_rag' && (status === 'irrelevant' || status === 'no_context') && !gatePassed) {
+        footer.appendChild(renderMissCard(pendingRetrieval, sources));
+        return footer;
+      }
+      const chips = sources.slice(0, 3).map((source, index) => `
+        <span class="source-chip">${icons.file}<span>${index + 1}. ${escapeHtml(source.document_name || 'Source')}</span></span>
+      `).join('');
+      const notRelevant = !gatePassed && (status === 'irrelevant' || status === 'no_context');
+      footer.innerHTML = `
+        <div class="footer-line">
+          <div class="source-chips">
+            ${blocked ? statusBadge('Security blocked', 'danger') : statusBadge('Security passed', 'good')}
+            ${notRelevant ? statusBadge('Knowledge not grounded', 'warn') : ''}
+            ${sources.length && !notRelevant ? chips : (notRelevant ? '<span class="subtle">Retrieved sources are not relevant to this answer.</span>' : '<span class="subtle">No sources returned.</span>')}
+          </div>
+          <div class="source-chips">
+            <button class="ghost view-sources" type="button">${icons.link}<span>View sources</span></button>
+            <button class="ghost view-trace" type="button">${icons.activity}<span>View trace</span></button>
+          </div>
+        </div>
+      `;
+      const panel = document.createElement('div');
+      panel.className = 'chunk-panel';
+      renderChunkList(panel, sources, 3);
+      footer.appendChild(panel);
+      footer.querySelector('.view-sources').addEventListener('click', () => {
+        panel.classList.toggle('is-open');
+      });
+      footer.querySelector('.view-trace').addEventListener('click', openTrace);
+      return footer;
+    }
+
+    function renderMissCard(retrieval = {}, sources = []) {
+      const card = document.createElement('div');
+      card.className = 'miss-card';
+      const status = retrieval.retrieval_status === 'no_context' ? 'No Context' : 'Knowledge Miss';
+      const reason = retrieval.no_answer_reason || 'retrieved chunks are not relevant to the question';
+      card.innerHTML = `
+        <div class="miss-title">${icons.shield}<span>${status} / No Grounded Answer</span></div>
+        <div class="subtle">Strict RAG 边界已生效：当前知识库没有足够相关的资料支持回答。</div>
+        <div class="summary-row">
+          ${statusBadge(`status ${retrieval.retrieval_status || 'unknown'}`, 'warn')}
+          ${statusBadge(`top score ${Number(retrieval.top_score || 0).toFixed(3)}`)}
+          ${statusBadge(answerMode === 'hybrid' ? 'Hybrid' : 'Strict RAG', answerMode === 'hybrid' ? 'accent' : 'good')}
+        </div>
+        <div class="subtle">Reason: ${escapeHtml(reason)}</div>
+        ${sources.length ? `<div class="subtle">Retrieved sources are marked as Not relevant and do not support this question.</div>` : ''}
+        <div class="miss-actions">
+          <button class="secondary upload-relevant" type="button">${icons.upload}<span>Upload relevant documents</span></button>
+          <button class="secondary ask-hybrid" type="button">${icons.wand}<span>Ask with general knowledge</span></button>
+        </div>
+      `;
+      card.querySelector('.upload-relevant').addEventListener('click', () => {
+        document.querySelector('[data-section="upload"]').classList.add('is-open');
+        document.body.classList.remove('sidebar-collapsed');
+        fileInput.click();
+      });
+      card.querySelector('.ask-hybrid').addEventListener('click', () => {
+        askLastQuestionWithHybrid();
+      });
+      return card;
+    }
+
+    function askLastQuestionWithHybrid() {
+      const retryQuestion = lastAskedQuestion || question.value.trim();
+      answerMode = 'hybrid';
+      syncMode();
+      if (!retryQuestion) {
+        setStatus('Hybrid mode enabled. Please enter a question.');
+        question.focus();
+        return;
+      }
+      question.value = retryQuestion;
+      autoResize();
+      setStatus('Asking with general knowledge...');
+      sendQuestion();
+    }
+
+    function renderChunkList(container, sources = [], limit = 3) {
+      container.innerHTML = '';
+      const visible = sources.slice(0, limit);
+      if (!visible.length) {
+        container.innerHTML = '<div class="subtle">No cited chunks returned.</div>';
+        return;
+      }
+      visible.forEach((source, index) => {
+        const item = document.createElement('div');
+        item.className = 'chunk-card';
+        item.innerHTML = `
+          <div class="chunk-title"><span>[${index + 1}] ${escapeHtml(source.document_name || 'Unknown')}</span>${statusBadge(`score ${Number(source.score || 0).toFixed(3)}`)}</div>
+          <div class="subtle">${escapeHtml(source.section_title || 'chunk')} · child#${escapeHtml(source.child_index ?? '-')} ${source.metadata && source.metadata.relevance === 'not_relevant' ? '· Not relevant to current question' : ''}</div>
+          <div class="chunk-snippet">${escapeHtml(source.snippet || '').slice(0, 300)}</div>
+        `;
+        container.appendChild(item);
+      });
+      if (sources.length > limit) {
+        const more = document.createElement('button');
+        more.className = 'ghost';
+        more.type = 'button';
+        more.textContent = `Show ${sources.length - limit} more`;
+        more.addEventListener('click', () => renderChunkList(container, sources, sources.length));
+        container.appendChild(more);
+      }
+    }
+
+    async function updateTrace(questionText, data) {
+      const cfg = config();
+      const sources = data.sources || [];
+      const retrievalStatus = data.retrieval_status || pendingRetrieval.retrieval_status || 'grounded';
+      const gatePassed = data.relevance_gate_passed !== false;
+      sourcesBadge.textContent = String(sources.length);
+      if (!sources.length) {
+        sourcePanel.innerHTML = '<div class="subtle">No cited chunks returned.</div>';
+      } else {
+        renderSourcePanel(sources, 3);
+      }
+      const blocked = Boolean(data.blocked);
+      securityCard.classList.toggle('security-risk', blocked);
+      securityState.textContent = blocked ? 'Blocked' : 'Passed';
+      securityDetail.textContent = blocked
+        ? 'Prompt Security Gateway blocked or redacted this request.'
+        : 'Prompt Security Gateway passed this request.';
+      securityBadge.className = `badge ${blocked ? 'danger' : 'good'}`;
+      securityBadge.textContent = blocked ? 'Blocked' : 'Passed';
+
+      const steps = [
+        'Input security gate checked user prompt.',
+        `Retrieval requested Top-K ${cfg.top_k}.`,
+        `Retrieval status: ${retrievalStatus}; top score: ${Number(data.top_score || pendingRetrieval.top_score || 0).toFixed(4)}; gate passed: ${gatePassed}.`,
+        `${sources.length} source chunk(s) returned.`,
+        blocked ? 'Output blocked by security policy.' : 'Answer streamed to chat.',
+        `Trace ID: ${data.trace_id || 'not returned'}`
+      ];
+      traceSteps.innerHTML = '';
+      steps.forEach((step, index) => addTraceStep(index + 1, step));
+      if (data.trace_id) {
+        try {
+          const res = await fetch(`/api/trace?user_id=${encodeURIComponent(cfg.user_id)}&space_id=${encodeURIComponent(cfg.space_id)}&trace_id=${encodeURIComponent(data.trace_id)}`);
+          const traceData = await res.json();
+          const events = traceData.events || [];
+          if (events.length) {
+            traceSteps.innerHTML = '';
+            events.forEach((event, index) => {
+              const tone = event.status === 'blocked' ? 'danger' : (event.status === 'ok' || event.status === 'low' ? 'good' : '');
+              addTraceStep(index + 1, `<strong>${escapeHtml(event.stage)}</strong><br>${statusBadge(event.status || 'ok', tone)} ${statusBadge(`${Number(event.duration_ms || 0)}ms`)}<br><span class="subtle">${escapeHtml(event.detail || '')}</span>`, true);
+            });
+          }
+        } catch {}
+      }
+    }
+
+    function renderSourcePanel(sources, limit) {
+      sourcePanel.innerHTML = '';
+      sources.slice(0, limit).forEach((source, index) => {
+        const item = document.createElement('div');
+        item.className = 'chunk-card';
+        item.innerHTML = `
+          <div class="chunk-title"><span>[${index + 1}] ${escapeHtml(source.document_name || 'Unknown')}</span>${statusBadge(`score ${Number(source.score || 0).toFixed(3)}`)}</div>
+          <div class="subtle">${escapeHtml(source.section_title || 'chunk')} · child#${escapeHtml(source.child_index ?? '-')}</div>
+          <div class="chunk-snippet">${escapeHtml(source.snippet || '').slice(0, 320)}</div>
+        `;
+        sourcePanel.appendChild(item);
+      });
+      if (sources.length > limit) {
+        const more = document.createElement('button');
+        more.className = 'secondary';
+        more.type = 'button';
+        more.textContent = `Show ${sources.length - limit} more`;
+        more.addEventListener('click', () => renderSourcePanel(sources, sources.length));
+        sourcePanel.appendChild(more);
+      }
+    }
+
+    function addTraceStep(number, content, raw = false) {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="dot">${number}</span><span>${raw ? content : escapeHtml(content)}</span>`;
+      traceSteps.appendChild(li);
+    }
+
+    function addTyping() {
+      ensureNoWelcome();
+      const wrap = document.createElement('div');
+      wrap.className = 'message assistant';
+      wrap.id = 'typingMessage';
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      bubble.innerHTML = '<span class="subtle">KnowGuard is thinking...</span>';
+      wrap.appendChild(bubble);
+      chat.appendChild(wrap);
+      chat.scrollTop = chat.scrollHeight;
+    }
+    function removeTyping() {
+      const node = document.getElementById('typingMessage');
+      if (node) node.remove();
+    }
+
+    async function postJSON(url, body) {
+      const res = await fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    }
+    function parseSSE(buffer, onEvent) {
+      const parts = buffer.split('\n\n');
+      const rest = parts.pop() || '';
+      for (const part of parts) {
+        let eventName = 'message';
+        let dataText = '';
+        part.split('\n').forEach(line => {
+          if (line.startsWith('event:')) eventName = line.slice(6).trim();
+          if (line.startsWith('data:')) dataText += line.slice(5).trim();
+        });
+        if (dataText) {
+          try { onEvent(eventName, JSON.parse(dataText)); } catch {}
+        }
+      }
+      return rest;
+    }
+    async function postSSE(url, body, onEvent) {
+      const res = await fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(await res.text());
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, {stream: true});
+        buffer = parseSSE(buffer, onEvent);
+      }
+    }
+
+    async function sendQuestion() {
+      const text = question.value.trim();
+      if (!text) return;
+      lastAskedQuestion = text;
+      localStorage.setItem('knowguard.last_question', text);
+      clearASRNotice();
+      sendBtn.disabled = true;
+      setStatus('Sending...');
+      addMessage('user', text);
+      question.value = '';
+      autoResize();
+      try {
+        const backendQuestion = activeDocumentName ? `请优先参考文档 ${activeDocumentName}。用户问题：${text}` : text;
+        let assistantWrap = null;
+        let assistantBubble = null;
+        let answerText = '';
+        let streamData = {sources: [], blocked: false};
+        pendingRetrieval = {};
+        await postSSE('/api/ask-stream', requestPayload({question: backendQuestion, conversation_id: conversationId}), (eventName, data) => {
+          if (eventName === 'answer_delta') {
+            if (!assistantWrap) {
+              const created = addMessage('assistant', '', [], false);
+              assistantWrap = created.wrap;
+              assistantBubble = created.bubble;
+            }
+            answerText += data.delta || '';
+            assistantBubble.innerHTML = renderMarkdown(answerText);
+            chat.scrollTop = chat.scrollHeight;
+          } else if (eventName === 'sources') {
+            streamData.sources = data.sources || [];
+            pendingRetrieval = {...pendingRetrieval, ...data};
+          } else if (eventName === 'retrieval') {
+            pendingRetrieval = {...pendingRetrieval, ...data};
+          } else if (eventName === 'security') {
+            streamData.blocked = Boolean(data.blocked);
+          } else if (eventName === 'done') {
+            streamData = {...streamData, ...data};
+            pendingRetrieval = {...pendingRetrieval, ...data};
+            if (data.conversation_id) {
+              conversationId = data.conversation_id;
+              localStorage.setItem('knowguard.conversation_id', String(conversationId));
+            }
+            if (!answerText && data.answer) answerText = data.answer;
+          } else if (eventName === 'error') {
+            throw new Error(data.error || 'Stream failed');
+          }
+        });
+        if (!assistantWrap) {
+          const created = addMessage('assistant', answerText || '(No answer returned)', streamData.sources || [], Boolean(streamData.blocked));
+          assistantWrap = created.wrap;
+          assistantBubble = created.bubble;
+        } else {
+          assistantBubble.innerHTML = renderMarkdown(answerText || '(No answer returned)');
+          assistantBubble.appendChild(renderAnswerFooter(streamData.sources || [], Boolean(streamData.blocked)));
+          saveChat();
+        }
+        await updateTrace(text, {...streamData, answer: answerText, sources: streamData.sources || []});
+        setStatus('Ready');
+      } catch (err) {
+        removeTyping();
+        addMessage('assistant', `Error: ${err.message || err}`);
+        setStatus('Error');
+      } finally {
+        sendBtn.disabled = false;
+        setSendDisabled();
+      }
+    }
+
+    async function refreshStats() {
+      const cfg = config();
+      syncHeader();
+      const res = await fetch(`/api/stats?user_id=${encodeURIComponent(cfg.user_id)}&space_id=${encodeURIComponent(cfg.space_id)}`);
+      const data = await res.json();
+      const docs = Number(data.documents || data.document_count || 0);
+      const chunks = Number(data.child_chunks || data.chunks || data.chunk_count || 0);
+      docCount.textContent = String(docs);
+      chunkCount.textContent = String(chunks);
+      libraryMeta.textContent = `${docs} docs · ${chunks} chunks`;
+      setStatus('Ready');
+    }
+
+    async function correctTranscript(rawText) {
+      setStatus('Correcting voice text...');
+      micBtn.classList.remove('recording');
+      micBtn.classList.add('transcribing');
+      try {
+        const data = await postJSON('/api/transcribe', {...config(), raw_text: rawText});
+        question.value = data.corrected_text || data.text || rawText;
+        autoResize();
+        showASRNotice(data);
+        setStatus('Voice ready');
+      } finally {
+        micBtn.classList.remove('transcribing');
+        setSendDisabled();
+      }
+    }
+
+    function startVoiceInput() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        setStatus('Voice input is not supported by this browser.');
+        return;
+      }
+      if (recording && recognition) {
+        recognition.stop();
+        return;
+      }
+      recognition = new SpeechRecognition();
+      recognition.lang = 'zh-CN';
+      recognition.interimResults = false;
+      recognition.continuous = false;
+      recognition.onstart = () => {
+        recording = true;
+        micBtn.classList.add('recording');
+        setStatus('Listening...');
+      };
+      recognition.onresult = event => {
+        const rawText = Array.from(event.results).map(result => result[0].transcript).join('').trim();
+        if (rawText) correctTranscript(rawText);
+      };
+      recognition.onerror = event => {
+        setStatus(`Voice error: ${event.error || 'unknown'}`);
+        micBtn.classList.remove('recording', 'transcribing');
+      };
+      recognition.onend = () => {
+        recording = false;
+        micBtn.classList.remove('recording');
+        if (!micBtn.classList.contains('transcribing') && statusInput.value === 'Listening...') setStatus('Ready');
+      };
+      recognition.start();
+    }
+
+    async function refreshDocuments() {
+      const cfg = config();
+      const res = await fetch(`/api/documents?user_id=${encodeURIComponent(cfg.user_id)}&space_id=${encodeURIComponent(cfg.space_id)}`);
+      const data = await res.json();
+      const box = document.getElementById('docs');
+      box.innerHTML = '';
+      const docs = data.documents || [];
+      if (!docs.length) {
+        const empty = document.createElement('div');
+        empty.className = 'subtle';
+        empty.textContent = 'No documents in this space yet.';
+        box.appendChild(empty);
+      }
+      docs.forEach(doc => {
+        const card = document.createElement('div');
+        card.className = `doc-item ${activeDocumentName === doc.file_name ? 'active' : ''}`;
+        const btn = document.createElement('button');
+        btn.className = 'doc-main';
+        btn.type = 'button';
+        const tone = doc.status === 'READY' ? 'good' : 'warn';
+        btn.innerHTML = `
+          <div class="doc-name">${icons.file}<span>${escapeHtml(doc.file_name)}</span></div>
+          <div class="doc-meta">${statusBadge(doc.status || 'READY', tone)}${statusBadge(`${doc.chunk_count || 0} chunks`)}${statusBadge(`#${doc.id}`)}</div>
+        `;
+        btn.addEventListener('click', () => {
+          activeDocumentName = doc.file_name;
+          question.value = `请总结 ${doc.file_name} 的主要内容`;
+          autoResize();
+          refreshDocuments();
+          question.focus();
+        });
+        const del = document.createElement('button');
+        del.className = 'delete-doc';
+        del.type = 'button';
+        del.title = 'Delete document';
+        del.innerHTML = icons.trash;
+        del.addEventListener('click', async event => {
+          event.stopPropagation();
+          const deleted = confirm(`Delete ${doc.file_name}?`);
+          if (!deleted) return;
+          const result = await postJSON('/api/delete-document', {...config(), document_id: doc.id});
+          setStatus(result.ok ? 'Document deleted' : 'Delete skipped');
+          if (activeDocumentName === doc.file_name) activeDocumentName = '';
+          await refreshDocuments();
+          await refreshStats();
+        });
+        card.appendChild(btn);
+        card.appendChild(del);
+        box.appendChild(card);
+      });
+      await refreshStats();
+    }
+
+    function escapeHtml(text) {
+      return String(text ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[ch]));
+    }
+
+    async function readFiles(fileList) {
+      const allowed = ['.md', '.markdown', '.txt', '.tex', '.latex', '.csv', '.xlsx', '.xlsm', '.pdf', '.docx', '.pptx'];
+      const files = Array.from(fileList || []).filter(file => allowed.some(ext => file.name.toLowerCase().endsWith(ext)));
+      if (!files.length) {
+        setStatus('No supported files selected.');
+        return;
+      }
+      setStatus(`Importing ${files.length} file(s)...`);
+      const payloadFiles = [];
+      for (const file of files) {
+        const lowerName = file.name.toLowerCase();
+        const isText = ['.md', '.markdown', '.txt', '.tex', '.latex', '.csv'].some(ext => lowerName.endsWith(ext));
+        const content = isText ? await file.text() : await readFileAsBase64(file);
+        payloadFiles.push({name: file.webkitRelativePath || file.name, content});
+      }
+      try {
+        const data = await postJSON('/api/ingest-upload', {...config(), files: payloadFiles});
+        const results = data.imported || [];
+        const imported = results.filter(item => !item.skipped);
+        const skipped = results.filter(item => item.skipped);
+        const names = imported.map(item => item.name).join(', ');
+        const skippedText = skipped.length ? ` · Skipped ${skipped.length}: ${skipped.map(item => `${item.name} (${item.reason || 'unsupported'})`).join('; ')}` : '';
+        setStatus(imported.length ? `Imported: ${names}${skippedText}` : `No files imported${skippedText ? skippedText : '.'}`);
+        document.querySelector('[data-section="library"]').classList.add('is-open');
+        document.getElementById('docs').hidden = false;
+        await refreshDocuments();
+      } catch (err) {
+        setStatus(`Import failed: ${err.message || err}`);
+      }
+    }
+
+    function readFileAsBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    initSections();
+    loadLayout();
+    syncMode();
+    loadChat();
+    autoResize();
+    refreshStats().catch(() => {});
+    refreshDocuments().catch(() => {});
+
+    sendBtn.addEventListener('click', sendQuestion);
+    question.addEventListener('input', () => { clearASRNotice(); autoResize(); });
+    question.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        sendQuestion();
+      }
+    });
+    ['userId', 'spaceId', 'topK'].forEach(id => {
+      document.getElementById(id).addEventListener('input', syncHeader);
+    });
+    document.getElementById('collapseLeftBtn').addEventListener('click', toggleSidebar);
+    document.getElementById('traceBtn').addEventListener('click', openTrace);
+    document.getElementById('modeBtn').addEventListener('click', () => {
+      answerMode = answerMode === 'hybrid' ? 'strict_rag' : 'hybrid';
+      syncMode();
+      setStatus(answerMode === 'hybrid' ? 'Hybrid mode enabled' : 'Strict RAG mode enabled');
+    });
+    document.getElementById('closeTraceBtn').addEventListener('click', closeTrace);
+    document.getElementById('drawerScrim').addEventListener('click', closeTrace);
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      localStorage.removeItem(storageKey);
+      localStorage.removeItem('knowguard.conversation_id');
+      conversationId = null;
+      chat.innerHTML = '';
+      loadChat();
+    });
+    document.getElementById('statsBtn').addEventListener('click', () => {
+      refreshStats();
+      refreshDocuments();
+    });
+    document.getElementById('createSpaceBtn').addEventListener('click', async () => {
+      const cfg = config();
+      const data = await postJSON('/api/create-space', {...cfg, name: cfg.space_id});
+      setStatus(data.ok ? `Space ready: ${data.space_id}` : 'Create space failed');
+      await refreshStats();
+    });
+    document.getElementById('sampleBtn').addEventListener('click', () => {
+      question.value = 'Prompt Security Gateway 做了什么？';
+      autoResize();
+      question.focus();
+    });
+    document.getElementById('pickFileBtn').addEventListener('click', () => fileInput.click());
+    document.getElementById('pickFolderBtn').addEventListener('click', () => folderInput.click());
+    document.getElementById('toggleDropzoneBtn').addEventListener('click', () => dropzone.classList.toggle('is-open'));
+    document.getElementById('viewLibraryBtn').addEventListener('click', () => {
+      const docs = document.getElementById('docs');
+      docs.hidden = !docs.hidden;
+    });
+    micBtn.addEventListener('click', startVoiceInput);
+    fileInput.addEventListener('change', () => readFiles(fileInput.files));
+    folderInput.addEventListener('change', () => readFiles(folderInput.files));
+    ['dragenter', 'dragover'].forEach(name => dropzone.addEventListener(name, event => {
+      event.preventDefault();
+      dropzone.classList.add('dragover', 'is-open');
+    }));
+    ['dragleave', 'drop'].forEach(name => dropzone.addEventListener(name, event => {
+      event.preventDefault();
+      dropzone.classList.remove('dragover');
+    }));
+    dropzone.addEventListener('drop', event => readFiles(event.dataTransfer.files));
+  </script>
+</body>
+</html>
